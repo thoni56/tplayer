@@ -245,28 +245,26 @@ export default class Filtering extends Vue {
         ];
     }
 
-    // Debounce BPM range changes - dispatch action instead of commit
-    commitChange = debounce(async (type: string, payload: any) => {
-        if (type === 'filtering/SET_BPM') {
-            await this.$store.dispatch('filtering/changeBpm', payload);
-        } else if (type === 'filtering/SET_BPM_RANGE') {
-            await this.$store.dispatch('filtering/changeBpmRange', payload);
-        }
+    // Debounce BPM changes. Lower bound and range are always sent together so
+    // that a change to one can never be swallowed by a change to the other.
+    // Afterwards the slider is re-synced so it always shows what the filter uses.
+    commitChange = debounce(async (lower: number, upper: number) => {
+        await this.$store.dispatch('filtering/changeBpmAndRange', {
+            bpm: lower,
+            range: upper - lower,
+        });
+        this.syncSliderWithStore();
     }, 200);
 
     set bpmRange(val) {
-        if (val[0] != this.$store.getters.selectedBpm) {
-            this.commitChange('filtering/SET_BPM', val[0]);
-        } else {
-            this.commitChange('filtering/SET_BPM_RANGE', val[1] - val[0]);
-        }
+        this.commitChange(val[0], val[1]);
     }
 
     // Handle FASTER event from user
     public changeBpm(n: number) {
         this.$set(this.bpmSliderValues, 0, this.bpmSliderValues[0] + n);
         this.$set(this.bpmSliderValues, 1, this.bpmSliderValues[1] + n);
-        this.commitChange('filtering/SET_BPM', this.bpmSliderValues[0]);
+        this.commitChange(this.bpmSliderValues[0], this.bpmSliderValues[1]);
     }
 
     // Discover tunes over IPC

@@ -163,8 +163,15 @@ export const filteringModule: Module<FilteringState, any> = {
 
     // Action to change BPM range with validation  
     async changeBpmRange({ commit, dispatch }, range: number) {
-      const validRange = Math.max(0, Math.min(50, range)) // Clamp between 0-50
+      const validRange = Math.max(0, Math.min(300, range)) // Clamp between 0-300
       commit('SET_BPM_RANGE', validRange)
+      await dispatch('tunes/applyFilters', null, { root: true })
+    },
+
+    // Action to set both BPM and range at once (e.g. from the BPM slider)
+    async changeBpmAndRange({ commit, dispatch }, { bpm, range }: { bpm: number, range: number }) {
+      commit('SET_BPM', Math.max(0, Math.min(300, bpm)))
+      commit('SET_BPM_RANGE', Math.max(0, Math.min(300, range)))
       await dispatch('tunes/applyFilters', null, { root: true })
     },
 

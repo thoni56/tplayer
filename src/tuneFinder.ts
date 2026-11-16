@@ -21,12 +21,8 @@ export function discoverTunes(
     window.webContents.send('discovery-progress', 0);
     window.webContents.send('start-discovery');
     emitter.on('file', (path: string) => {
-        if (
-            path.endsWith('.aac') ||
-            path.endsWith('.m4a') ||
-            path.endsWith('.mp3') ||
-            path.endsWith('.mpga')
-        ) {
+        // Extensions are matched case-insensitively (some files end in .MP3)
+        if (/\.(aac|m4a|mp3|mpga)$/i.test(path)) {
             files.push(path);
         }
     });

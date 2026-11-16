@@ -223,7 +223,10 @@ export const playerModule: Module<PlayerState, any> = {
       }
       
       await dispatch('initialize')
-      
+
+      // Start loading the full-size cover right away, in parallel with the audio
+      dispatch('loadCoverForCurrentTune')
+
       try {
         // Use the IPC to convert file to URI (as in original code)
         const uri = await window.api.sendSync('convertSongToUri', selectedTune.file)
@@ -234,11 +237,6 @@ export const playerModule: Module<PlayerState, any> = {
           commit('SET_AUDIO_SRC', uri)
         }
         
-        // Load cover for the currently playing tune if not already loaded
-        if (!selectedTune.coverLoaded) {
-          dispatch('loadCoverForCurrentTune')
-        }
-        
       } catch (error) {
         console.error('Failed to load audio:', error)
       }
@@ -247,19 +245,19 @@ export const playerModule: Module<PlayerState, any> = {
     // Load cover for currently playing tune
     async loadCoverForCurrentTune({ rootState, commit }) {
       const selectedTune = rootState.tunes.selectedTune
-      if (!selectedTune || !selectedTune.file || selectedTune.coverLoaded) {
+      if (!selectedTune || !selectedTune.file || rootState.tunes.displayCover) {
         return
       }
-      
+
       try {
         console.log('Loading cover for current tune:', selectedTune.file.split('\\').pop())
-        const result = await window.api.sendSync('getCoverForTune', selectedTune.file)
-        
+        const result = await window.api.sendSync('getFullCoverForTune', selectedTune.file)
+
         if (result && result.cover) {
-          // Update the tune's cover in the store
-          commit('tunes/UPDATE_TUNE_COVER', { 
-            file: selectedTune.file, 
-            cover: result.cover 
+          // Keep the full-size cover only while this tune is selected
+          commit('tunes/SET_DISPLAY_COVER', {
+            file: selectedTune.file,
+            cover: result.cover
           }, { root: true })
           
           if (result.isReal) {

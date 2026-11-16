@@ -10,6 +10,8 @@ export interface TunesState {
   discoveryProgress: number
   tunesBpmRange: number[]
   isFiltering: boolean
+  // Full-size cover for the selected tune only; tunes themselves hold thumbnails
+  displayCover: string
 }
 
 // Track current filtering operation for cancellation
@@ -25,7 +27,8 @@ export const tunesModule: Module<TunesState, any> = {
     discovering: false,
     discoveryProgress: 0,
     tunesBpmRange: [],
-    isFiltering: false
+    isFiltering: false,
+    displayCover: ''
   }),
 
   getters: {
@@ -142,19 +145,30 @@ export const tunesModule: Module<TunesState, any> = {
     CLEAR_TUNES(state) {
       state.allTunes = []
       state.selectedTune = new TuneInfo('')
+      state.displayCover = ''
     },
 
     SELECT_TUNE(state, tune: TuneInfo) {
+      if (tune !== state.selectedTune) state.displayCover = ''
       state.selectedTune = tune
     },
 
     SELECT_TUNE_BY_FILE(state, file: string) {
       const tune = state.allTunes.find(t => t.file === file)
       state.selectedTune = tune ? tune : new TuneInfo('')
+      state.displayCover = ''
     },
 
     CLEAR_SELECTED_TUNE(state) {
       state.selectedTune = new TuneInfo('')
+      state.displayCover = ''
+    },
+
+    // Only accept the cover if the tune is still selected when it arrives
+    SET_DISPLAY_COVER(state, { file, cover }: { file: string, cover: string }) {
+      if (state.selectedTune.file === file) {
+        state.displayCover = cover
+      }
     },
 
     SET_DISCOVERING(state, discovering: boolean) {

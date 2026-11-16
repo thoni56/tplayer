@@ -3,7 +3,8 @@ import walk from 'walkdir';
 import * as musicMetaData from 'music-metadata';
 import { TuneInfo } from '../src/models/TuneInfo';
 import { writeTunesToCache, writeCoverCache } from './tuneCache';
-import { getDefaultCover } from './background';
+import { getDefaultCover, resetCoverCache } from './background';
+import { makeThumbnail } from './coverImages';
 
 // Configuration for concurrent file processing
 const DEFAULT_CONCURRENCY = 10; // Process 10 files simultaneously by default
@@ -33,25 +34,28 @@ export function discoverTunes(
         console.log(`Starting metadata processing for ${files.length} files with concurrency: ${concurrency}`);
         const startTime = Date.now();
         
-        readMetadataForAllFiles(window, files, genres, concurrency).then(async (tunes) => {
+        readMetadataForAllFiles(window, files, genres, concurrency).then(async ({ tunes, coverCache }) => {
             const endTime = Date.now();
             const processingTime = (endTime - startTime) / 1000;
             console.log(`Metadata processing completed in ${processingTime.toFixed(2)} seconds`);
             console.log(`Processed ${tunes.length} valid tunes from ${files.length} files`);
-            
+
             // Send tunes in batches to avoid IPC size limits
             const BATCH_SIZE = 100;
             for (let i = 0; i < tunes.length; i += BATCH_SIZE) {
                 const batch = tunes.slice(i, i + BATCH_SIZE);
                 window.webContents.send('tunes-available', batch);
             }
-            
-            // Write cache in background
+
+            // Write the metadata cache first so a problem with the covers can
+            // never leave a stale tune list behind
             try {
                 await writeTunesToCache(tunes, tuneCache);
             } catch (error) {
                 console.log('Error caching tunes:' + error);
             }
+
+            await writeCovers(coverCache);
         });
     });
     emitter.on('error', (path: string) => {
@@ -91,12 +95,14 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
                 tuneInfo.cover = getDefaultCover(); // Set default cover after construction
                 tuneInfo.fillFromCommonTags(metadata);
                 
-                // Extract cover to separate cache if it exists
+                // Keep only a small thumbnail of the cover; the full-size cover
+                // is read from the file when the tune is displayed
                 if (metadata.common.picture && metadata.common.picture.length > 0) {
-                    const picture = metadata.common.picture[0];
-                    const base64Cover = 'data:' + picture.format + ';base64,' + picture.data.toString('base64');
-                    coverCache.set(filePath, base64Cover);
-                    coversExtracted++;
+                    const thumbnail = makeThumbnail(metadata.common.picture[0].data);
+                    if (thumbnail) {
+                        coverCache.set(filePath, thumbnail);
+                        coversExtracted++;
+                    }
                 }
                 
                 // Check if this tune matches the genre filter
@@ -137,24 +143,26 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
     
     // Ensure final progress update
     window.webContents.send('discovery-progress', 100);
-    
-    // Write cover cache if any covers were extracted
-    if (coverCache.size > 0) {
-        try {
-            const userHome = app.getPath('home');
-            const coverCachePath = userHome + '/.tplayer_covers_cache.json';
-            console.log(`Writing cover cache with ${coverCache.size} covers...`);
-            await writeCoverCache(coverCache, coverCachePath);
-            console.log(`Cover cache successfully written: ${coverCache.size} covers saved`);
-        } catch (error) {
-            console.error('Failed to write cover cache:', error);
-            // Continue processing - cover cache failure shouldn't stop the app
-        }
-    } else {
-        console.log('No covers found to cache');
-    }
-    
+
     console.log(`Processing completed: ${validTunesCount} valid tunes from ${totalFiles} files`);
     console.log(`Covers extracted: ${coversExtracted} (${(coversExtracted/totalFiles*100).toFixed(1)}% of files had covers)`);
-    return allTunes;
+    return { tunes: allTunes, coverCache };
+}
+
+async function writeCovers(coverCache: Map<string, string>) {
+    if (coverCache.size === 0) {
+        console.log('No covers found to cache');
+        return;
+    }
+    try {
+        const coverCachePath = app.getPath('home') + '/.tplayer_covers_cache.json';
+        console.log(`Writing cover cache with ${coverCache.size} covers...`);
+        await writeCoverCache(coverCache, coverCachePath);
+        console.log(`Cover cache successfully written: ${coverCache.size} covers saved`);
+        // Make the next cover request read the new cache instead of the old one
+        resetCoverCache();
+    } catch (error) {
+        console.error('Failed to write cover cache:', error);
+        // Continue - cover cache failure shouldn't stop the app
+    }
 }

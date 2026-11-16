@@ -99,7 +99,11 @@ export default new Vuex.Store<RootState>({
     },
     
     currentCover: (state, getters, rootState, rootGetters) => {
-      return rootState.tunes.selectedTune.cover || defaultCoverCache || '/vinyl.png'
+      // While the full-size cover for a selected tune is loading, show nothing
+      // rather than a blurry, upscaled list thumbnail
+      if (rootState.tunes.displayCover) return rootState.tunes.displayCover
+      if (rootState.tunes.selectedTune.file) return ''
+      return defaultCoverCache || '/vinyl.png'
     },
     
     currentTrack: (state, getters, rootState, rootGetters) => {

@@ -235,7 +235,8 @@ if (isDevelopment) {
     }
 }
 
-import { readTunesFromCache } from './tuneCache';
+import { readTunesFromCache, writeCoverCache } from './tuneCache';
+import { isThumbnailSized, makeThumbnail, readFullCover } from './coverImages';
 import { createReadStream } from 'fs';
 import { parser } from 'stream-json';
 import { streamObject } from 'stream-json/streamers/StreamObject';
@@ -345,7 +346,8 @@ class CoverCacheManager {
                 const loadTime = (Date.now() - startTime) / 1000;
                 const coverCount = Object.keys(loadedCache).length;
                 console.log(`Cover cache loaded in ${loadTime.toFixed(2)}s (${coverCount} covers available)`);
-                
+
+                await shrinkLegacyCovers(loadedCache, coverCachePath);
                 this.cache = loadedCache;
                 return this.cache;
             } else {
@@ -361,6 +363,47 @@ class CoverCacheManager {
             // Clear loading promise when done (success or failure)
             this.loadingPromise = null;
         }
+    }
+
+    // Forget the loaded cache so the next request reads the file again
+    public reset() {
+        if (this.loadingPromise === null) {
+            this.cache = null;
+        }
+    }
+}
+
+export function resetCoverCache() {
+    CoverCacheManager.getInstance().reset();
+}
+
+// Caches written by older versions hold full-size covers (hundreds of MB in
+// total). Replace them with thumbnails, a few at a time so the main process
+// stays responsive, and rewrite the cache file once if anything changed.
+async function shrinkLegacyCovers(covers: { [key: string]: string }, coverCachePath: string) {
+    const large = Object.keys(covers).filter((file) => !isThumbnailSized(covers[file]));
+    if (large.length === 0) {
+        return;
+    }
+    console.log(`Shrinking ${large.length} full-size covers to thumbnails...`);
+    const startTime = Date.now();
+    const CHUNK = 20;
+    for (let i = 0; i < large.length; i += CHUNK) {
+        large.slice(i, i + CHUNK).forEach((file) => {
+            const thumbnail = makeThumbnail(covers[file]);
+            if (thumbnail) {
+                covers[file] = thumbnail;
+            } else {
+                delete covers[file];
+            }
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+    console.log(`Covers shrunk in ${((Date.now() - startTime) / 1000).toFixed(2)}s`);
+    try {
+        await writeCoverCache(new Map(Object.entries(covers)), coverCachePath);
+    } catch (error) {
+        console.error('Failed to rewrite shrunk cover cache:', error);
     }
 }
 
@@ -493,6 +536,19 @@ ipcMain.handle('getCoverForTune', async (event: any, filePath: string) => {
         console.error('Error getting cover for tune:', error);
         return { cover: getDefaultCover(), isReal: false };
     }
+});
+
+// IPC handler to get the full-size cover for the displayed tune, read from the file
+ipcMain.handle('getFullCoverForTune', async (event: any, filePath: string) => {
+    try {
+        const cover = await readFullCover(filePath);
+        if (cover) {
+            return { cover: cover, isReal: true };
+        }
+    } catch (error) {
+        console.error('Error reading full cover for tune:', error);
+    }
+    return { cover: getDefaultCover(), isReal: false };
 });
 
 // IPC handler to get default cover

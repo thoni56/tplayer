@@ -10,10 +10,31 @@ import fs from 'fs';
 import { UsedGenres } from './genres';
 
 var settings = require('user-settings').file('.tplayerrc');
+
+// Older versions also stored the tune list (with covers) in .tplayerrc, which
+// made it many MB and slow to read. Drop everything but the settings in use.
+const KNOWN_SETTINGS = ['autoload'];
+Object.keys(settings.get())
+    .filter((key) => !KNOWN_SETTINGS.includes(key))
+    .forEach((key) => {
+        console.log(`Removing obsolete setting '${key}' from .tplayerrc`);
+        settings.unset(key);
+    });
+
 var autoloadDirectory = settings.get('autoload') ? settings.get('autoload')[0] : undefined;
 const userHome = app.getPath('home');
 const metadataCache = userHome + '/.tplayer_metadata_cache.json';
+
+// Older versions kept tunes and covers in a single cache file that is no longer read
 const legacyCache = userHome + '/.tplayer_cache.json';
+if (fs.existsSync(legacyCache)) {
+    try {
+        fs.unlinkSync(legacyCache);
+        console.log('Removed obsolete cache file ' + legacyCache);
+    } catch (error) {
+        console.error('Could not remove obsolete cache file ' + legacyCache + ':', error);
+    }
+}
 const MARKER_FILE_NAME = '.tplayer_sync_available';
 const MARKER_CHECK_INTERVAL = 5000; // Check every 5 seconds
 

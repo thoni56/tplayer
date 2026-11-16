@@ -1,19 +1,35 @@
 <template>
-    <v-container id="player" fluid style="padding-top: 0">
-        <v-row>
-            <v-col class="pt-0">
-                <Filtering
-                    @remove-hotkey-listener="disableHotkeys"
-                    @install-hotkey-listener="enableHotkeys"
-                />
-                <TuneDisplay />
-                <Playbar />
-                <PlayerControls />
-                <TuneList />
-            </v-col>
-        </v-row>
+    <!-- A column exactly one window tall: every component keeps its natural
+         height and the tune list gets whatever space is left, scrolling inside it -->
+    <v-container id="player" fluid>
+        <Filtering
+            @remove-hotkey-listener="disableHotkeys"
+            @install-hotkey-listener="enableHotkeys"
+        />
+        <TuneDisplay />
+        <Playbar />
+        <PlayerControls />
+        <TuneList class="fill-remaining" />
     </v-container>
 </template>
+
+<style>
+#player {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding-top: 0;
+}
+
+#player > * {
+    flex: 0 0 auto;
+}
+
+#player > .fill-remaining {
+    flex: 1 1 0;
+    min-height: 0; /* allow shrinking below content height so it scrolls */
+}
+</style>
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'

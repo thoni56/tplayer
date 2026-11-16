@@ -151,6 +151,15 @@ async function createWindow() {
                 window!.webContents.openDevTools();
             }
         });
+        // The window has no menu, so provide the usual DevTools shortcuts
+        window.webContents.on('before-input-event', (event, input) => {
+            const isF12 = input.key === 'F12';
+            const isCtrlShiftI = input.control && input.shift && input.key.toLowerCase() === 'i';
+            if (input.type === 'keyDown' && (isF12 || isCtrlShiftI)) {
+                window!.webContents.toggleDevTools();
+                event.preventDefault();
+            }
+        });
     } else {
         try {
             autoUpdater.checkForUpdatesAndNotify();

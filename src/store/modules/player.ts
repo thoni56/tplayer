@@ -35,6 +35,9 @@ let currentMoveOperation: AbortController | null = null
 let pendingMoveOperation: { controller: AbortController, tune: any, shouldPlay: boolean } | null = null
 let shouldResumePlayingAfterMove = false
 
+// File whose full-size cover is currently being read, to avoid duplicate reads
+let coverRequestFile: string | null = null
+
 // Helper functions
 function sleep(millis: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, millis))
@@ -248,6 +251,11 @@ export const playerModule: Module<PlayerState, any> = {
       if (!selectedTune || !selectedTune.file || rootState.tunes.displayCover) {
         return
       }
+      // Both selecting and loading a tune ask for its cover; only read it once
+      if (coverRequestFile === selectedTune.file) {
+        return
+      }
+      coverRequestFile = selectedTune.file
 
       try {
         console.log('Loading cover for current tune:', selectedTune.file.split('\\').pop())
@@ -268,6 +276,10 @@ export const playerModule: Module<PlayerState, any> = {
         }
       } catch (error) {
         console.error('Failed to load cover for current tune:', error)
+      } finally {
+        if (coverRequestFile === selectedTune.file) {
+          coverRequestFile = null
+        }
       }
     },
     

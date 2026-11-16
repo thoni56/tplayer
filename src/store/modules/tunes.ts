@@ -264,9 +264,12 @@ export const tunesModule: Module<TunesState, any> = {
     },
 
     // Action to select tune and handle validation
-    async selectTune({ commit, state }, tune: TuneInfo) {
+    async selectTune({ commit, dispatch, state }, tune: TuneInfo) {
       if (state.allTunes.includes(tune)) {
         commit('SELECT_TUNE', tune)
+        // Start loading the full-size cover right away, without waiting for
+        // the previous tune to fade out or the audio to load
+        dispatch('player/loadCoverForCurrentTune', null, { root: true })
       } else {
         console.warn('Attempted to select tune not in collection:', tune.file)
       }

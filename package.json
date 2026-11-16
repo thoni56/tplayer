@@ -17,7 +17,7 @@
         "lint": "vue-cli-service lint",
         "electron:serve": "vue-cli-service electron:serve",
         "electron:build": "vue-cli-service electron:build",
-        "electron:publish": "vue-cli-service electron:build --publish always",
+        "electron:publish": "bash check-token.sh && vue-cli-service electron:build --publish always",
         "postinstall": "electron-builder install-app-deps",
         "postuninstall": "electron-builder install-app-deps"
     },

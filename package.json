@@ -3,6 +3,7 @@
     "version": "0.24.0",
     "private": true,
     "description": "A music player for dance classes with appropriate filtering",
+    "license": "MIT",
     "author": {
         "name": "Thomas Nilefalk",
         "email": "thomas@nilefalk.se"

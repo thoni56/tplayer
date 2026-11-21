@@ -41,3 +41,7 @@ See [Releases](https://github.com/thoni56/tplayer/releases).
 To use it you need Node with Electron and Vue. Start it with 'npm run electron:serve'.
 
 To debug it in Visual Studio Code the launch configurations should work, try "Electron: All"
+
+## License
+
+MIT, see [LICENSE](LICENSE).

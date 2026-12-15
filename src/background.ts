@@ -2,12 +2,13 @@
 
 import { app, protocol, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import { createProtocol } from 'vue-cli-plugin-electron-builder/lib';
-import { discoverTunes } from './tuneFinder';
+import { discoverTunes, isWantedTune, sendTunes } from './tuneFinder';
 import datauri from 'file-to-datauri';
 import installExtension, { VUEJS_DEVTOOLS } from 'electron-devtools-installer';
 import path from 'path';
 import fs, { createReadStream } from 'fs';
 import { UsedGenres } from './genres';
+import { TuneInfo } from './models/TuneInfo';
 
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
@@ -313,21 +314,8 @@ ipcMain.on('renderer-ready', () => {
     if (fs.existsSync(metadataCache)) {
         console.time('loadTunesFromCache'); // Start timing
         readTunesFromCache(metadataCache).then((tunesData) => {
-            const tunes = tunesData as any[];
-
-            // Tunes are sent without covers: the renderer gives them all one
-            // shared default cover. Sending the default with each tune made
-            // thousands of copies of it in the renderer, over a gigabyte, and a
-            // rescan ran out of memory. Send tunes in batches to avoid IPC size limits
-            const BATCH_SIZE = 100;
-            for (let i = 0; i < tunes.length; i += BATCH_SIZE) {
-                const batch = tunes.slice(i, i + BATCH_SIZE).map(tune => ({
-                    ...tune,
-                    cover: '',
-                    coverLoaded: false
-                }));
-                window!.webContents.send('tunes-available', batch);
-            }
+            // The cache also holds tunes in other genres, see tuneFinder.ts
+            sendTunes(window!, (tunesData as TuneInfo[]).filter((tune) => isWantedTune(tune, UsedGenres)));
             console.timeEnd('loadTunesFromCache'); // End timing
         });
     } else if (autoloadDirectory) {
@@ -335,25 +323,38 @@ ipcMain.on('renderer-ready', () => {
     }
 });
 
+// Only new and changed files are read, see tuneFinder.ts
+function rescan(directory: string) {
+    // Delete marker file if it exists
+    deleteMarkerFile();
+
+    // Reset the new music available state
+    if (window && window.webContents) {
+        window.webContents.send('new-music-available', false);
+    }
+
+    window?.webContents.send('clear-tunes', []);
+    discoverTunes(window!, directory, UsedGenres, metadataCache);
+
+    // Restart marker file checking after discovery
+    startMarkerFileChecking();
+}
+
 ipcMain.on('discover-tunes', () => {
     const dir: string[] | undefined = dialog.showOpenDialogSync({
         properties: ['openDirectory'],
     });
     if (dir) {
-        // Delete marker file if it exists
-        deleteMarkerFile();
-
-        // Reset the new music available state
-        if (window && window.webContents) {
-            window.webContents.send('new-music-available', false);
-        }
-
-        window?.webContents.send('clear-tunes', []);
-        discoverTunes(window!, dir[0], UsedGenres, metadataCache);
         settings.set('autoload', dir);
+        rescan(dir[0]);
+    }
+});
 
-        // Restart marker file checking after discovery
-        startMarkerFileChecking();
+// Rescan the current music directory without asking for it
+ipcMain.on('rescan-tunes', () => {
+    const dir: string[] | undefined = settings.get('autoload');
+    if (dir) {
+        rescan(dir[0]);
     }
 });
 
@@ -477,8 +478,8 @@ async function shrinkLegacyCovers(covers: { [key: string]: string }, coverCacheP
     }
 }
 
-// Global function to maintain compatibility
-async function loadCoverCache(): Promise<{ [key: string]: string }> {
+// Also used by discovery to keep the covers of unchanged tunes
+export async function getCoverCache(): Promise<{ [key: string]: string }> {
     return CoverCacheManager.getInstance().getCache();
 }
 
@@ -591,7 +592,7 @@ export function getDefaultCover(): string {
 // IPC handler to get cover for a specific tune - always returns base64 data
 ipcMain.handle('getCoverForTune', async (event: any, filePath: string) => {
     try {
-        const covers = await loadCoverCache();
+        const covers = await getCoverCache();
         const cover = covers[filePath];
 
         if (cover) {

@@ -11,6 +11,10 @@ export class TuneInfo {
     public duration?: number;
     public cover?: string;
     public coverLoaded?: boolean; // Flag to indicate if real cover has been loaded
+    // File size and modification time when the tags were read, so a rescan
+    // can skip files that have not changed
+    public size?: number;
+    public mtime?: number;
 
     constructor(file: string) {
         this.file = file;

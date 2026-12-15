@@ -1,13 +1,40 @@
 import { BrowserWindow, app } from 'electron';
+import fs, { Stats } from 'fs';
 import walk from 'walkdir';
 import * as musicMetaData from 'music-metadata';
 import { TuneInfo } from '../src/models/TuneInfo';
-import { writeTunesToCache, writeCoverCache } from './tuneCache';
-import { resetCoverCache } from './background';
+import { readTunesFromCache, writeTunesToCache, writeCoverCache } from './tuneCache';
+import { getCoverCache, resetCoverCache } from './background';
 import { makeThumbnail } from './coverImages';
 
 // Configuration for concurrent file processing
 const DEFAULT_CONCURRENCY = 10; // Process 10 files simultaneously by default
+
+// The metadata cache holds every readable audio file, whatever its genre,
+// so a rescan only has to read files that are new or have changed
+export function isWantedTune(tune: TuneInfo, genres: string[]) {
+    return genres.some((g) => tune.genre !== undefined && tune.genre.includes(g));
+}
+
+// Tunes are sent without covers: the renderer gives them all one shared
+// default cover. Sending the default with each tune made thousands of copies
+// of it in the renderer, over a gigabyte, and a rescan ran out of memory.
+export function sendTunes(window: BrowserWindow, tunes: TuneInfo[]) {
+    // Send tunes in batches to avoid IPC size limits
+    const BATCH_SIZE = 100;
+    for (let i = 0; i < tunes.length; i += BATCH_SIZE) {
+        const batch = tunes.slice(i, i + BATCH_SIZE).map((tune) => ({
+            ...tune,
+            cover: '',
+            coverLoaded: false,
+        }));
+        window.webContents.send('tunes-available', batch);
+    }
+}
+
+function isUnchanged(cached: TuneInfo | undefined, stat: Stats) {
+    return cached !== undefined && cached.size === stat.size && cached.mtime === stat.mtimeMs;
+}
 
 export function discoverTunes(
     window: BrowserWindow,
@@ -16,56 +43,84 @@ export function discoverTunes(
     tuneCache: string,
     concurrency: number = DEFAULT_CONCURRENCY
 ) {
-    const files: string[] = [];
+    const files: { path: string, stat: Stats }[] = [];
     const emitter = walk(directory, { follow_symlinks: true });
     window.webContents.send('discovery-progress', 0);
     window.webContents.send('start-discovery');
-    emitter.on('file', (path: string) => {
+    emitter.on('file', (path: string, stat: Stats) => {
         // Extensions are matched case-insensitively (some files end in .MP3)
         if (/\.(aac|m4a|mp3|mpga)$/i.test(path)) {
-            files.push(path);
+            files.push({ path, stat });
         }
     });
-    emitter.on('end', () => {
-        console.log(`Starting metadata processing for ${files.length} files with concurrency: ${concurrency}`);
+    emitter.on('end', async () => {
         const startTime = Date.now();
+        const cached = await readCachedTunes(tuneCache);
 
-        readMetadataForAllFiles(window, files, genres, concurrency).then(async ({ tunes, coverCache }) => {
-            const endTime = Date.now();
-            const processingTime = (endTime - startTime) / 1000;
-            console.log(`Metadata processing completed in ${processingTime.toFixed(2)} seconds`);
-            console.log(`Processed ${tunes.length} valid tunes from ${files.length} files`);
-
-            // Send tunes in batches to avoid IPC size limits
-            const BATCH_SIZE = 100;
-            for (let i = 0; i < tunes.length; i += BATCH_SIZE) {
-                const batch = tunes.slice(i, i + BATCH_SIZE);
-                window.webContents.send('tunes-available', batch);
+        const reused: TuneInfo[] = [];
+        const toRead: { path: string, stat: Stats }[] = [];
+        files.forEach((file) => {
+            const tune = cached.get(file.path);
+            if (isUnchanged(tune, file.stat)) {
+                reused.push(tune!);
+            } else {
+                toRead.push(file);
             }
-
-            // Write the metadata cache first so a problem with the covers can
-            // never leave a stale tune list behind
-            try {
-                await writeTunesToCache(tunes, tuneCache);
-            } catch (error) {
-                console.log('Error caching tunes:' + error);
-            }
-
-            await writeCovers(coverCache);
         });
+        const found = new Set(files.map((file) => file.path));
+        const removed = [...cached.keys()].filter((path) => !found.has(path));
+        console.log(`Discovery: ${files.length} files, ${toRead.length} new or changed, ${removed.length} removed`);
+
+        const { tunes: read, covers } = await readMetadataForAllFiles(window, toRead, concurrency);
+        const allTunes = reused.concat(read);
+        const processingTime = (Date.now() - startTime) / 1000;
+        console.log(`Discovery completed in ${processingTime.toFixed(2)} seconds`);
+
+        const wanted = allTunes.filter((tune) => isWantedTune(tune, genres));
+        console.log(`Found ${wanted.length} tunes in the used genres`);
+        sendTunes(window, wanted);
+
+        if (toRead.length === 0 && removed.length === 0) {
+            return;
+        }
+
+        // Write the metadata cache first so a problem with the covers can
+        // never leave a stale tune list behind
+        try {
+            await writeTunesToCache(allTunes, tuneCache);
+        } catch (error) {
+            console.log('Error caching tunes:' + error);
+        }
+
+        await updateCovers(reused, covers);
     });
     emitter.on('error', (path: string) => {
-        // tslint:disable-next-line:no-console
         console.log("Error parsing '", path, "'");
     });
 }
 
-async function readMetadataForAllFiles(window: BrowserWindow, files: string[], genres: string[], concurrency: number = DEFAULT_CONCURRENCY) {
+async function readCachedTunes(tuneCache: string) {
+    const cached = new Map<string, TuneInfo>();
+    if (!fs.existsSync(tuneCache)) {
+        return cached;
+    }
+    try {
+        const tunes = await readTunesFromCache(tuneCache) as TuneInfo[];
+        tunes.forEach((tune) => cached.set(tune.file, tune));
+    } catch (error) {
+        console.error('Could not read the metadata cache, reading all files:', error);
+    }
+    return cached;
+}
+
+async function readMetadataForAllFiles(
+    window: BrowserWindow,
+    files: { path: string, stat: Stats }[],
+    concurrency: number = DEFAULT_CONCURRENCY
+) {
     const allTunes: TuneInfo[] = [];
-    const coverCache = new Map<string, string>(); // Store covers separately
+    const covers = new Map<string, string>(); // Store covers separately
     let processedCount = 0;
-    let validTunesCount = 0;
-    let coversExtracted = 0;
     const totalFiles = files.length;
 
     // Progress reporting function with throttling to avoid UI spam
@@ -83,77 +138,70 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
     for (let i = 0; i < files.length; i += concurrency) {
         const chunk = files.slice(i, i + concurrency);
 
-        // Process this chunk concurrently
-        const promises = chunk.map(async (filePath) => {
+        const promises = chunk.map(async ({ path, stat }) => {
             try {
-                const metadata = await musicMetaData.parseFile(filePath);
-                const tuneInfo = new TuneInfo(filePath);
+                const metadata = await musicMetaData.parseFile(path);
+                const tuneInfo = new TuneInfo(path);
                 tuneInfo.fillFromCommonTags(metadata);
+                tuneInfo.size = stat.size;
+                tuneInfo.mtime = stat.mtimeMs;
 
                 // Keep only a small thumbnail of the cover; the full-size cover
                 // is read from the file when the tune is displayed
                 if (metadata.common.picture && metadata.common.picture.length > 0) {
                     const thumbnail = makeThumbnail(metadata.common.picture[0].data);
                     if (thumbnail) {
-                        coverCache.set(filePath, thumbnail);
-                        coversExtracted++;
+                        covers.set(path, thumbnail);
                     }
                 }
-
-                // Check if this tune matches the genre filter
-                const isValidGenre = genres.some((g) => tuneInfo.genre && tuneInfo.genre.includes(g));
-
-                processedCount++;
-                updateProgress();
-
-                if (isValidGenre) {
-                    validTunesCount++;
-                    return tuneInfo;
-                }
-                return null;
+                return tuneInfo;
             } catch (e) {
-                // tslint:disable-next-line: no-console
-                console.log('*** Could not read metadata from ', filePath);
+                // Not cached, so a file caught half-written gets read again next time
+                console.log('*** Could not read metadata from ', path);
+                return null;
+            } finally {
                 processedCount++;
                 updateProgress();
-                return null;
             }
         });
 
-        // Wait for all files in this chunk to complete
         const results = await Promise.all(promises);
-
-        // Add valid results to our collection
-        results.forEach(result => {
+        results.forEach((result) => {
             if (result !== null) {
                 allTunes.push(result);
             }
         });
 
-        // Optional: Add a small delay between chunks to prevent overwhelming the system
+        // Yield between chunks to keep the main process responsive
         if (i + concurrency < files.length) {
-            await new Promise(resolve => setTimeout(resolve, 1));
+            await new Promise((resolve) => setTimeout(resolve, 1));
         }
     }
 
-    // Ensure final progress update
     window.webContents.send('discovery-progress', 100);
-
-    console.log(`Processing completed: ${validTunesCount} valid tunes from ${totalFiles} files`);
-    console.log(`Covers extracted: ${coversExtracted} (${(coversExtracted / totalFiles * 100).toFixed(1)}% of files had covers)`);
-    return { tunes: allTunes, coverCache };
+    console.log(`Read metadata from ${allTunes.length} of ${totalFiles} files, ${covers.size} with covers`);
+    return { tunes: allTunes, covers };
 }
 
-async function writeCovers(coverCache: Map<string, string>) {
-    if (coverCache.size === 0) {
-        console.log('No covers found to cache');
-        return;
+// Keep the cached covers of unchanged tunes and add the ones just read.
+// Covers of removed or changed files are dropped.
+async function updateCovers(reused: TuneInfo[], newCovers: Map<string, string>) {
+    const covers = new Map<string, string>();
+    if (reused.length > 0) {
+        const cachedCovers = await getCoverCache();
+        reused.forEach((tune) => {
+            const cover = cachedCovers[tune.file];
+            if (cover) {
+                covers.set(tune.file, cover);
+            }
+        });
     }
+    newCovers.forEach((cover, file) => covers.set(file, cover));
+
     try {
         const coverCachePath = app.getPath('home') + '/.tplayer_covers_cache.json';
-        console.log(`Writing cover cache with ${coverCache.size} covers...`);
-        await writeCoverCache(coverCache, coverCachePath);
-        console.log(`Cover cache successfully written: ${coverCache.size} covers saved`);
+        await writeCoverCache(covers, coverCachePath);
+        console.log(`Cover cache written: ${covers.size} covers`);
         // Make the next cover request read the new cache instead of the old one
         resetCoverCache();
     } catch (error) {

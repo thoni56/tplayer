@@ -81,6 +81,19 @@ guarantee is still nicer than a carefully written loop, but the bugs were
 never the main reason, and are no longer a reason at all. The platform is
 (see above).
 
+### Keep blocking work off the UI thread
+
+Avalonia, like the browser, has a single UI thread. Scanning tags, loading
+the metadata cache (thousands of tunes) and reading covers must run in the
+background, with only the results posted to the UI. In FuncUI this falls
+out of MVU: the work runs as a `Cmd` that dispatches a message when done,
+and `update` stays pure and fast.
+
+Playback needs nothing special: LibVLC gets a file path and streams from
+disk on its own threads. The Electron app's data-URI problem (see below)
+comes from the split between the sandboxed renderer and the main process,
+and does not carry over.
+
 ## Rejected alternatives
 
 | Stack       | Reason                                                              |

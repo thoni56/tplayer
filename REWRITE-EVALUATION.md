@@ -7,14 +7,30 @@ assistance.
 
 ## Why consider a rewrite
 
-Maintenance, not features. Most of the current stack is out of support:
+The main reason is a more stable environment than Node. The npm ecosystem
+had a good point, but has entered the same DLL hell that DLLs had. For an app
+in low maintenance, every time you pick it up is an uphill battle.
+
+Picking it up in December 2026 to build for macOS shows what that means. The
+app's own code had not changed; the platform had:
+
+- npm 12 stopped running dependency install scripts unless approved, so
+  Electron's binary was never downloaded
+- Electron 22's installer silently stops halfway through extracting on Node 26
+- `vue-cli-plugin-electron-builder` had been building with its own bundled
+  electron-builder 22 from 2021, not the version in `package.json`, which
+  rejected the config (fixed in 5c93e8e)
+- Dependabot updates fail, and GitHub reports over a hundred known
+  vulnerabilities in the dependency tree
+
+And most of the stack is out of support:
 
 - Vue 2 reached end of life in December 2023
 - Vuetify 2 is out of support
-- vue-cli is deprecated (and `vue-cli-plugin-electron-builder` bundles stale
-  dependencies, see commit 5c93e8e)
-- Electron 22 reached end of life in late 2023, and its installer no longer
-  works on current Node/npm
+- vue-cli is deprecated
+- Electron 22 reached end of life in late 2023
+
+Features are not the reason.
 
 ## Chosen stack
 
@@ -61,8 +77,9 @@ All three bugs are now fixed in the existing app (a4a10d2 and 1237aaf in
 2025, 03e93d0 in 2026): `playing` became the user's intent and a single
 volume loop moves the audio towards it. They were reproduced and verified by
 driving the packaged app over the Chrome DevTools Protocol. The type-level
-guarantee is still nicer than a carefully written loop, but the bugs are no
-longer a reason to rewrite. Maintenance is.
+guarantee is still nicer than a carefully written loop, but the bugs were
+never the main reason, and are no longer a reason at all. The platform is
+(see above).
 
 ## Rejected alternatives
 

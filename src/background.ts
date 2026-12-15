@@ -220,6 +220,11 @@ async function createWindow() {
         window = null;
     });
 
+    // Otherwise a crashed renderer only shows up as a blank window
+    window.webContents.on('render-process-gone', (event, details) => {
+        log.error('Renderer process gone:', details.reason, 'exit code', details.exitCode);
+    });
+
     // Start checking for marker file
     startMarkerFileChecking();
 }
@@ -309,14 +314,16 @@ ipcMain.on('renderer-ready', () => {
         console.time('loadTunesFromCache'); // Start timing
         readTunesFromCache(metadataCache).then((tunesData) => {
             const tunes = tunesData as any[];
-            const defaultCover = getDefaultCover();
 
-            // Send tunes in batches to avoid IPC size limits
+            // Tunes are sent without covers: the renderer gives them all one
+            // shared default cover. Sending the default with each tune made
+            // thousands of copies of it in the renderer, over a gigabyte, and a
+            // rescan ran out of memory. Send tunes in batches to avoid IPC size limits
             const BATCH_SIZE = 100;
             for (let i = 0; i < tunes.length; i += BATCH_SIZE) {
                 const batch = tunes.slice(i, i + BATCH_SIZE).map(tune => ({
                     ...tune,
-                    cover: defaultCover,
+                    cover: '',
                     coverLoaded: false
                 }));
                 window!.webContents.send('tunes-available', batch);

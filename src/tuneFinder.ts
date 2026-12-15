@@ -3,7 +3,7 @@ import walk from 'walkdir';
 import * as musicMetaData from 'music-metadata';
 import { TuneInfo } from '../src/models/TuneInfo';
 import { writeTunesToCache, writeCoverCache } from './tuneCache';
-import { getDefaultCover, resetCoverCache } from './background';
+import { resetCoverCache } from './background';
 import { makeThumbnail } from './coverImages';
 
 // Configuration for concurrent file processing
@@ -88,7 +88,6 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
             try {
                 const metadata = await musicMetaData.parseFile(filePath);
                 const tuneInfo = new TuneInfo(filePath);
-                tuneInfo.cover = getDefaultCover(); // Set default cover after construction
                 tuneInfo.fillFromCommonTags(metadata);
 
                 // Keep only a small thumbnail of the cover; the full-size cover

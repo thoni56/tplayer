@@ -9,15 +9,22 @@ import { startCoverPreloading } from '@/coverPreloader'
 
 // Cache for default cover to avoid repeated IPC calls
 let defaultCoverCache = ''
+let defaultCoverRequest: Promise<string> | null = null
 
-// Helper function to ensure TuneInfo has default cover
+// Every tune without a cover shares this one string. All tunes arrive at
+// once, so the request is shared too: separate requests would each return
+// a copy of the image, thousands of them.
 async function ensureDefaultCover(tune: TuneInfo): Promise<void> {
   if (!tune.cover) {
     if (!defaultCoverCache) {
+      if (!defaultCoverRequest) {
+        defaultCoverRequest = window.api.sendSync('getDefaultCover', null) as Promise<string>
+      }
       try {
-        defaultCoverCache = await window.api.sendSync('getDefaultCover', null)
+        defaultCoverCache = await defaultCoverRequest
       } catch (error) {
         console.error('Failed to get default cover:', error)
+        defaultCoverRequest = null
         return
       }
     }

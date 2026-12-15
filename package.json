@@ -70,6 +70,6 @@
         "vue-cli-plugin-vuetify-preset-crane": "^1.0.3",
         "vue-template-compiler": "^2.6.11",
         "vuetify-loader": "^1.5.0",
-        "webpack-dev-server": "^4.15.2"
+        "webpack-dev-server": "^5.2.6"
     }
 }

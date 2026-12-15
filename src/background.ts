@@ -1,6 +1,6 @@
 'use strict';
 
-import { app, protocol, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, protocol, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import { createProtocol } from 'vue-cli-plugin-electron-builder/lib';
 import { discoverTunes } from './tuneFinder';
 import datauri from 'file-to-datauri';
@@ -66,9 +66,36 @@ protocol.registerSchemesAsPrivileged([
 
 const title = 'Tplayer - ' + app.getVersion();
 
+// macOS builds are unsigned, and Squirrel.Mac refuses to install unsigned
+// updates. Don't download there; tell the user and link to the release.
+if (process.platform === 'darwin') {
+    autoUpdater.autoDownload = false;
+}
+
 autoUpdater.on('update-available', (info) => {
     log.info('update-available', info);
+    if (process.platform === 'darwin') {
+        notifyMacUpdate(info.version);
+    }
 });
+
+async function notifyMacUpdate(version: string) {
+    const options = {
+        type: 'info' as const,
+        title: 'Update available',
+        message: `TPlayer ${version} is available`,
+        detail: `You are running ${app.getVersion()}. Download the new version and replace the app in Applications.`,
+        buttons: ['Download', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+    };
+    const { response } = window
+        ? await dialog.showMessageBox(window, options)
+        : await dialog.showMessageBox(options);
+    if (response === 0) {
+        shell.openExternal(`https://github.com/thoni56/tplayer/releases/tag/v${version}`);
+    }
+}
 
 autoUpdater.on('error', (error) => {
     log.error('Auto-updater error:', error);

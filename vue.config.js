@@ -26,6 +26,20 @@ module.exports = {
                     target: ['snap', 'AppImage', 'deb'],
                     icon: './public/tplayer.png',
                 },
+                // Built unsigned on a GitHub Actions macOS runner, see
+                // .github/workflows/mac-release.yml. Squirrel.Mac refuses
+                // unsigned updates, so the app only notifies about new versions.
+                // The zip is still needed for latest-mac.yml.
+                mac: {
+                    target: [
+                        { target: 'dmg', arch: ['universal'] },
+                        { target: 'zip', arch: ['universal'] },
+                    ],
+                    icon: './public/tplayer.png',
+                    category: 'public.app-category.music',
+                    artifactName: "${name}-${version}-mac.${ext}",
+                    sign: './build/adhoc-sign.js',
+                },
                 win: {
                     target: 'nsis',
                     icon: './public/tplayer.ico',

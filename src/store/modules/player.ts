@@ -30,10 +30,15 @@ let audioInstance: HTMLAudioElement | null = null
 let timeUpdateInterval: number | null = null
 let timeoutCheckInterval: number | null = null
 
-// Operation cancellation infrastructure
+// Tune changes: at most one runs; rapid presses replace the pending one
 let currentMoveOperation: AbortController | null = null
-let pendingMoveOperation: { controller: AbortController, tune: any, shouldPlay: boolean } | null = null
-let shouldResumePlayingAfterMove = false
+let pendingMoveTune: TuneInfo | null = null
+
+// True while a tune change needs silence, whatever the user asked for
+let switchingTune = false
+
+// The single running volume loop, if any (see driveVolume)
+let volumeDriver: Promise<void> | null = null
 
 // File whose full-size cover is currently being read, to avoid duplicate reads
 let coverRequestFile: string | null = null
@@ -43,37 +48,54 @@ function sleep(millis: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, millis))
 }
 
-// Check if current operation should be cancelled
-function checkCancellation(signal?: AbortSignal): boolean {
-  return signal?.aborted || false
+// `state.playing` is what the user last asked for, and what the play/pause
+// button shows. This moves the audio towards it, fading in or out. There is
+// only ever one loop, and it re-reads the target on every step, so pressing
+// play/pause mid-fade turns the fade around instead of starting a competing
+// one. Resolves once the audio has settled at full volume or is paused.
+function driveVolume(state: PlayerState): Promise<void> {
+  if (!volumeDriver) {
+    volumeDriver = runVolumeDriver(state)
+  }
+  return volumeDriver
 }
 
-// Gracefully handle operation interruption
-async function handleGracefulInterruption(dispatch: any, newTune: any, wasPlaying: boolean): Promise<boolean> {
-  // If there's already a current operation, we need to interrupt it gracefully
-  if (currentMoveOperation && !currentMoveOperation.signal.aborted) {
-    console.log('Gracefully interrupting current tune operation...')
-
-    // Preserve the playing intent - if we were playing or intended to play, keep that intent
-    const shouldPlay = wasPlaying || shouldResumePlayingAfterMove
-
-    // Cancel the current operation
-    currentMoveOperation.abort()
-
-    // Store the new operation as pending with playing intent preserved
-    pendingMoveOperation = {
-      controller: new AbortController(),
-      tune: newTune,
-      shouldPlay: shouldPlay
+async function runVolumeDriver(state: PlayerState): Promise<void> {
+  // Yield first, so volumeDriver is assigned before this can finish
+  await Promise.resolve()
+  try {
+    for (;;) {
+      const audio = audioInstance
+      if (!audio) return
+      if (state.playing && !switchingTune) {
+        if (!audio.src) return
+        if (audio.paused) {
+          await audio.play()
+          continue // the target may have changed while play() was pending
+        }
+        if (audio.volume >= 1 - state.fadeStep) {
+          audio.volume = 1
+          return
+        }
+        audio.volume = Math.min(1, audio.volume + state.fadeStep)
+      } else {
+        if (audio.paused || audio.volume <= state.fadeStep) {
+          audio.pause()
+          audio.volume = 0
+          return
+        }
+        audio.volume = Math.max(0, audio.volume - state.fadeStep)
+      }
+      await sleep(state.fadeTime)
     }
-
-    // Update global playing intent
-    shouldResumePlayingAfterMove = shouldPlay
-
-    return true // Indicates interruption occurred
+  } catch (error) {
+    // AbortError: play() was interrupted by a new source being loaded
+    if ((error as Error).name !== 'AbortError') {
+      console.error('Playback failed:', error)
+    }
+  } finally {
+    volumeDriver = null
   }
-
-  return false // No interruption needed
 }
 
 export const playerModule: Module<PlayerState, any> = {
@@ -172,6 +194,8 @@ export const playerModule: Module<PlayerState, any> = {
     async initialize({ commit, dispatch }) {
       if (!audioInstance) {
         audioInstance = new Audio()
+        // Start silent, so that the first play fades in like any other
+        audioInstance.volume = 0
 
         // Set up audio event listeners
         audioInstance.addEventListener('playing', () => {
@@ -183,7 +207,7 @@ export const playerModule: Module<PlayerState, any> = {
         })
 
         audioInstance.addEventListener('loadstart', () => {
-          commit('SET_PLAYING', false)
+          // Don't touch `playing`: it is the user's intent, which survives tune changes
           commit('RESET_PLAYBACK_STATE')
         })
       }
@@ -282,82 +306,8 @@ export const playerModule: Module<PlayerState, any> = {
       }
     },
 
-    // Fade out with volume control
-    async fadeOut({ commit, state }) {
-      if (!audioInstance) return
-
-      while (audioInstance.volume > state.fadeStep) {
-        audioInstance.volume -= state.fadeStep
-        await sleep(state.fadeTime)
-      }
-      audioInstance.volume = 0
-      audioInstance.pause()
-      commit('SET_PLAYING', false)
-    },
-
-    // Fade out with cancellation support
-    async fadeOutWithCancellation({ commit, state }, { signal }) {
-      if (!audioInstance) return
-
-      while (audioInstance.volume > state.fadeStep && !checkCancellation(signal)) {
-        audioInstance.volume -= state.fadeStep
-        await sleep(state.fadeTime)
-      }
-
-      // Complete the fade out even if cancelled (for graceful audio)
-      audioInstance.volume = 0
-      audioInstance.pause()
-      commit('SET_PLAYING', false)
-    },
-
-    // Fade in with volume control
-    async fadeIn({ commit, state }) {
-      if (!audioInstance) return
-
-      try {
-        await audioInstance.play()
-        while (audioInstance.volume < 1 - state.fadeStep) {
-          audioInstance.volume += state.fadeStep
-          await sleep(state.fadeTime)
-        }
-        audioInstance.volume = 1
-        commit('SET_PLAYING', true)
-      } catch (error: any) {
-        if (error.name === 'AbortError' || error.message?.includes('interrupted')) {
-          console.log('Play request interrupted - operation may have been cancelled')
-          return
-        }
-        throw error
-      }
-    },
-
-    // Fade in with cancellation support
-    async fadeInWithCancellation({ commit, state }, { signal }) {
-      if (!audioInstance || checkCancellation(signal)) return
-
-      try {
-        await audioInstance.play()
-        if (checkCancellation(signal)) return
-
-        while (audioInstance.volume < 1 - state.fadeStep && !checkCancellation(signal)) {
-          audioInstance.volume += state.fadeStep
-          await sleep(state.fadeTime)
-        }
-
-        if (!checkCancellation(signal)) {
-          audioInstance.volume = 1
-          commit('SET_PLAYING', true)
-        }
-      } catch (error: any) {
-        if (error.name === 'AbortError' || error.message?.includes('interrupted')) {
-          console.log('Play request interrupted during fade in - likely due to cancellation')
-          return
-        }
-        throw error
-      }
-    },
-
-    // Play/pause toggle
+    // Play/pause toggle. Decides from the user's last request, not from the
+    // audio, so a second press during a fade reverses it.
     async playOrPause({ state, dispatch }) {
       if (state.playing) {
         await dispatch('pause')
@@ -366,35 +316,22 @@ export const playerModule: Module<PlayerState, any> = {
       }
     },
 
-    // Play the currently selected tune
-    async play({ dispatch, rootGetters }) {
-      // If no tune selected, select one first, then continue to play
-      const hasTuneSelected = rootGetters['tunes/hasTuneSelected']
-      if (!hasTuneSelected) {
-        await dispatch('nextTune')
+    // Play the currently selected tune, selecting one first if there is none
+    async play({ commit, dispatch, state, rootState, rootGetters }) {
+      commit('SET_PLAYING', true)
+      if (!rootGetters['tunes/hasTuneSelected']) {
+        await dispatch('nextTune') // the tune change fades in when done
+      } else if (!state.currentAudioSrc) {
+        await dispatch('moveToTune', rootState.tunes.selectedTune)
+      } else {
+        await driveVolume(state)
       }
-
-      // Ensure the audio element is ready enough to begin playback
-      if (audioInstance && audioInstance.readyState < 3) {
-        await new Promise<void>((resolve) => {
-          const onCanPlay = () => {
-            if (audioInstance) {
-              audioInstance.removeEventListener('canplay', onCanPlay)
-            }
-            resolve()
-          }
-          audioInstance?.addEventListener('canplay', onCanPlay)
-          // Safety timeout in case the event already fired or metadata is already present
-          setTimeout(resolve, 500)
-        })
-      }
-
-      await dispatch('fadeIn')
     },
 
     // Pause playback
-    async pause({ dispatch }) {
-      await dispatch('fadeOut')
+    async pause({ commit, state }) {
+      commit('SET_PLAYING', false)
+      await driveVolume(state)
     },
 
     // Skip forward 10 seconds
@@ -485,91 +422,64 @@ export const playerModule: Module<PlayerState, any> = {
       }
     },
 
-    // Move to specific tune with graceful cancellation
+    // Change tune: fade out, switch, and fade in again if the user wants to
+    // play. Rapid presses abort the running change and only the newest tune
+    // is moved to. Whether to play afterwards is read from `state.playing`
+    // at the end, so play/pause pressed during a change is honoured.
     async moveToTune({ dispatch, commit, state }, tune: TuneInfo) {
-      const wasPlaying = state.playing || shouldResumePlayingAfterMove
+      // Select at once, so the display follows the press and repeated
+      // next/previous presses step from here rather than from the old tune
+      await dispatch('tunes/selectTune', tune, { root: true })
 
-      // Handle graceful interruption of existing operations
-      const wasInterrupted = await handleGracefulInterruption(dispatch, tune, wasPlaying)
-      if (wasInterrupted) {
-        return // The interruption handler will queue this operation
+      if (currentMoveOperation) {
+        currentMoveOperation.abort()
+        pendingMoveTune = tune
+        return
       }
 
-      // Start new operation with cancellation support
       const controller = new AbortController()
       currentMoveOperation = controller
       const signal = controller.signal
 
       try {
-        // Set playing intent for this operation
-        shouldResumePlayingAfterMove = wasPlaying
+        switchingTune = true
+        await driveVolume(state) // fades out if audible
+        if (signal.aborted) return
 
-        // Graceful fade out if currently playing
-        if (state.playing) {
-          await dispatch('fadeOutWithCancellation', { signal })
-          if (checkCancellation(signal)) return
-        }
-
-        // Select the tune in the tunes module
-        if (checkCancellation(signal)) return
-        await dispatch('tunes/selectTune', tune, { root: true })
-
-        // Load the new audio
-        if (checkCancellation(signal)) return
         await dispatch('loadSelectedTune')
+        if (signal.aborted) return
 
-        // Reset timeout state
-        if (checkCancellation(signal)) return
         commit('RESET_PLAYBACK_STATE')
 
-        // Resume playing if we should be playing
-        if (shouldResumePlayingAfterMove && !checkCancellation(signal)) {
-          await dispatch('fadeInWithCancellation', { signal })
-        }
-
-        // Clear playing intent after successful operation
-        if (!checkCancellation(signal)) {
-          shouldResumePlayingAfterMove = false
-        }
-
-        // Scroll tune into view (if not cancelled)
-        if (!checkCancellation(signal)) {
-          setTimeout(() => {
-            const element = document.getElementById(tune.file)
-            if (element) {
-              element.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-            }
-          }, 100)
-        }
+        setTimeout(() => {
+          const element = document.getElementById(tune.file)
+          if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+          }
+        }, 100)
       } catch (error: any) {
-        if (error.name === 'AbortError') {
-          console.log('Move operation was cancelled')
-        } else {
-          console.error('Error in moveToTune:', error)
-        }
+        console.error('Error in moveToTune:', error)
       } finally {
-        // Clear current operation
         if (currentMoveOperation === controller) {
           currentMoveOperation = null
         }
 
-        // Start pending operation if there is one
-        if (pendingMoveOperation && !pendingMoveOperation.controller.signal.aborted) {
-          const pending = pendingMoveOperation
-          pendingMoveOperation = null
-          // Set the playing intent from the pending operation
-          shouldResumePlayingAfterMove = pending.shouldPlay
-          console.log(`Starting pending tune operation... (shouldPlay: ${pending.shouldPlay})`)
-          await dispatch('moveToTune', pending.tune)
+        const next = pendingMoveTune
+        pendingMoveTune = null
+        if (next) {
+          await dispatch('moveToTune', next) // still switching, stay silent
+        } else {
+          switchingTune = false
+          // Not awaited: a fade-in must not hold up the next tune change
+          driveVolume(state)
         }
       }
     },
 
     // Load and play selected tune (for click events)
-    async loadSelectedTuneAndPlay({ dispatch }) {
-      await dispatch('fadeOut')
-      await dispatch('loadSelectedTune')
-      await dispatch('play')
+    async loadSelectedTuneAndPlay({ commit, dispatch, rootState }) {
+      commit('SET_PLAYING', true)
+      await dispatch('moveToTune', rootState.tunes.selectedTune)
     },
 
     // Toggle shuffle mode

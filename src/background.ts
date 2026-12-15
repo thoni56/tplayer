@@ -2,13 +2,14 @@
 
 import { app, protocol, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import { createProtocol } from 'vue-cli-plugin-electron-builder/lib';
-import { discoverTunes, isWantedTune, sendTunes } from './tuneFinder';
+import { DiscoveryResult, discoverTunes, isWantedTune, sendTunes } from './tuneFinder';
 import datauri from 'file-to-datauri';
 import installExtension, { VUEJS_DEVTOOLS } from 'electron-devtools-installer';
 import path from 'path';
 import fs, { createReadStream } from 'fs';
 import { UsedGenres } from './genres';
 import { TuneInfo } from './models/TuneInfo';
+import { runSync, syncConfig } from './musicSync';
 
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
@@ -24,7 +25,7 @@ const settings = require('user-settings').file('.tplayerrc');
 
 // Older versions also stored the tune list (with covers) in .tplayerrc, which
 // made it many MB and slow to read. Drop everything but the settings in use.
-const KNOWN_SETTINGS = ['autoload'];
+const KNOWN_SETTINGS = ['autoload', 'sync'];
 Object.keys(settings.get())
     .filter((key) => !KNOWN_SETTINGS.includes(key))
     .forEach((key) => {
@@ -311,6 +312,7 @@ if (isDevelopment) {
 }
 ipcMain.on('renderer-ready', () => {
     console.log('renderer-ready');
+    window?.webContents.send('sync-available', syncConfig(settings.get('sync')) !== undefined);
     if (fs.existsSync(metadataCache)) {
         console.time('loadTunesFromCache'); // Start timing
         readTunesFromCache(metadataCache).then((tunesData) => {
@@ -324,7 +326,7 @@ ipcMain.on('renderer-ready', () => {
 });
 
 // Only new and changed files are read, see tuneFinder.ts
-function rescan(directory: string) {
+function rescan(directory: string): Promise<DiscoveryResult> {
     // Delete marker file if it exists
     deleteMarkerFile();
 
@@ -334,10 +336,11 @@ function rescan(directory: string) {
     }
 
     window?.webContents.send('clear-tunes', []);
-    discoverTunes(window!, directory, UsedGenres, metadataCache);
+    const discovery = discoverTunes(window!, directory, UsedGenres, metadataCache);
 
     // Restart marker file checking after discovery
     startMarkerFileChecking();
+    return discovery;
 }
 
 ipcMain.on('discover-tunes', () => {
@@ -357,6 +360,36 @@ ipcMain.on('rescan-tunes', () => {
         rescan(dir[0]);
     }
 });
+
+// Fetch new music with FreeFileSync, see musicSync.ts, then rescan
+let syncing = false;
+ipcMain.on('sync-music', async () => {
+    const config = syncConfig(settings.get('sync'));
+    const dir: string[] | undefined = settings.get('autoload');
+    if (syncing || !config || !dir) {
+        return;
+    }
+    syncing = true;
+    window?.webContents.send('sync-status', { state: 'running', message: 'Syncing music...' });
+    const result = await runSync(config);
+    // Even a failed sync may have fetched some files, and a rescan is cheap
+    const changes = await rescan(dir[0]);
+    syncing = false;
+    window?.webContents.send('sync-status', {
+        state: result.ok ? 'idle' : 'failed',
+        message: `${result.message}: ${describeChanges(changes)}`,
+    });
+});
+
+// E.g. "12 new, 2 changed, 3 removed" or "no changes"
+function describeChanges(changes: DiscoveryResult) {
+    const parts = [
+        changes.added > 0 ? `${changes.added} new` : '',
+        changes.changed > 0 ? `${changes.changed} changed` : '',
+        changes.removed > 0 ? `${changes.removed} removed` : '',
+    ].filter((part) => part !== '');
+    return parts.length > 0 ? parts.join(', ') : 'no changes';
+}
 
 function convertToUri(filePath: string) {
     const uri: string = datauri.sync(filePath);

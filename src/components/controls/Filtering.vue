@@ -19,6 +19,22 @@
                     <span v-else>Filtered:</span>
                 </v-btn>
                 {{ currentCount }}({{ totalCount }})
+                <v-tooltip v-if="syncAvailable" bottom>
+                    <template v-slot:activator="{ on, attrs }">
+                        <v-btn
+                            small
+                            icon
+                            v-bind="attrs"
+                            v-on="on"
+                            :color="syncState === 'failed' ? 'red' : 'primary'"
+                            :disabled="syncState === 'running'"
+                            @click="syncMusic($event)"
+                        >
+                            <v-icon small :class="{ 'fa-spin': syncState === 'running' }">fas fa-sync-alt</v-icon>
+                        </v-btn>
+                    </template>
+                    <span>{{ syncMessage || 'Fetch new music' }}</span>
+                </v-tooltip>
             </v-flex>
             <v-layout wrap justify-start>
                 <v-btn-toggle v-model="genresSelected" multiple dense>
@@ -108,6 +124,18 @@ export default class Filtering extends Vue {
 
     get newMusicAvailable() {
         return this.$store.getters.newMusicAvailable;
+    }
+
+    get syncAvailable() {
+        return this.$store.getters.syncAvailable;
+    }
+
+    get syncState() {
+        return this.$store.getters.syncState;
+    }
+
+    get syncMessage() {
+        return this.$store.getters.syncMessage;
     }
 
     // Text searching
@@ -270,6 +298,13 @@ export default class Filtering extends Vue {
     // Discover tunes over IPC
     public initiateDiscoveringFiles() {
         window.api.send('discover-tunes');
+    }
+
+    // Fetch new music with FreeFileSync and rescan, see musicSync.ts.
+    // Blur the button, or the space hotkey would also press it.
+    public syncMusic(event: Event) {
+        (event.currentTarget as HTMLElement).blur();
+        window.api.send('sync-music');
     }
 
     // Blur slider after user interaction to prevent PageUp/PageDown from affecting it

@@ -176,6 +176,18 @@ export default new Vuex.Store<RootState>({
       return rootGetters['filtering/newMusicAvailable']
     },
 
+    syncAvailable: (state, getters, rootState, rootGetters) => {
+      return rootGetters['filtering/syncAvailable']
+    },
+
+    syncState: (state, getters, rootState, rootGetters) => {
+      return rootGetters['filtering/syncState']
+    },
+
+    syncMessage: (state, getters, rootState, rootGetters) => {
+      return rootGetters['filtering/syncMessage']
+    },
+
     // === DISCOVERY STATE GETTERS ===
 
     isDiscovering: (state, getters, rootState, rootGetters) => {

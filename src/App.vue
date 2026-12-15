@@ -57,6 +57,15 @@ export default class App extends Vue {
             console.log('new-music-available:', available)
         })
 
+        window.api.on('sync-available', (available: boolean) => {
+            this.$store.dispatch('filtering/setSyncAvailable', available)
+        })
+
+        window.api.on('sync-status', (status: { state: string, message: string }) => {
+            this.$store.dispatch('filtering/setSyncStatus', status)
+            console.log('sync-status:', status.state, status.message)
+        })
+
         window.api.send('renderer-ready')
     }
 }

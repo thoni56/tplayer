@@ -36,67 +36,92 @@ function isUnchanged(cached: TuneInfo | undefined, stat: Stats) {
     return cached !== undefined && cached.size === stat.size && cached.mtime === stat.mtimeMs;
 }
 
+// What a discovery found compared to the cache, counted in audio files
+export interface DiscoveryResult {
+    added: number;
+    changed: number;
+    removed: number;
+}
+
 export function discoverTunes(
     window: BrowserWindow,
     directory: string,
     genres: string[],
     tuneCache: string,
     concurrency: number = DEFAULT_CONCURRENCY
-) {
-    const files: { path: string, stat: Stats }[] = [];
-    const emitter = walk(directory, { follow_symlinks: true });
-    window.webContents.send('discovery-progress', 0);
-    window.webContents.send('start-discovery');
-    emitter.on('file', (path: string, stat: Stats) => {
-        // Extensions are matched case-insensitively (some files end in .MP3)
-        if (/\.(aac|m4a|mp3|mpga)$/i.test(path)) {
-            files.push({ path, stat });
-        }
-    });
-    emitter.on('end', async () => {
-        const startTime = Date.now();
-        const cached = await readCachedTunes(tuneCache);
-
-        const reused: TuneInfo[] = [];
-        const toRead: { path: string, stat: Stats }[] = [];
-        files.forEach((file) => {
-            const tune = cached.get(file.path);
-            if (isUnchanged(tune, file.stat)) {
-                reused.push(tune!);
-            } else {
-                toRead.push(file);
+): Promise<DiscoveryResult> {
+    return new Promise((resolve) => {
+        const files: { path: string, stat: Stats }[] = [];
+        const emitter = walk(directory, { follow_symlinks: true });
+        window.webContents.send('discovery-progress', 0);
+        window.webContents.send('start-discovery');
+        emitter.on('file', (path: string, stat: Stats) => {
+            // Extensions are matched case-insensitively (some files end in .MP3)
+            if (/\.(aac|m4a|mp3|mpga)$/i.test(path)) {
+                files.push({ path, stat });
             }
         });
-        const found = new Set(files.map((file) => file.path));
-        const removed = [...cached.keys()].filter((path) => !found.has(path));
-        console.log(`Discovery: ${files.length} files, ${toRead.length} new or changed, ${removed.length} removed`);
-
-        const { tunes: read, covers } = await readMetadataForAllFiles(window, toRead, concurrency);
-        const allTunes = reused.concat(read);
-        const processingTime = (Date.now() - startTime) / 1000;
-        console.log(`Discovery completed in ${processingTime.toFixed(2)} seconds`);
-
-        const wanted = allTunes.filter((tune) => isWantedTune(tune, genres));
-        console.log(`Found ${wanted.length} tunes in the used genres`);
-        sendTunes(window, wanted);
-
-        if (toRead.length === 0 && removed.length === 0) {
-            return;
-        }
-
-        // Write the metadata cache first so a problem with the covers can
-        // never leave a stale tune list behind
-        try {
-            await writeTunesToCache(allTunes, tuneCache);
-        } catch (error) {
-            console.log('Error caching tunes:' + error);
-        }
-
-        await updateCovers(reused, covers);
+        emitter.on('end', async () => {
+            resolve(await processFiles(window, files, genres, tuneCache, concurrency));
+        });
+        emitter.on('error', (path: string) => {
+            console.log("Error parsing '", path, "'");
+        });
     });
-    emitter.on('error', (path: string) => {
-        console.log("Error parsing '", path, "'");
+}
+
+async function processFiles(
+    window: BrowserWindow,
+    files: { path: string, stat: Stats }[],
+    genres: string[],
+    tuneCache: string,
+    concurrency: number
+): Promise<DiscoveryResult> {
+    const startTime = Date.now();
+    const cached = await readCachedTunes(tuneCache);
+
+    const reused: TuneInfo[] = [];
+    const toRead: { path: string, stat: Stats }[] = [];
+    files.forEach((file) => {
+        const tune = cached.get(file.path);
+        if (isUnchanged(tune, file.stat)) {
+            reused.push(tune!);
+        } else {
+            toRead.push(file);
+        }
     });
+    const found = new Set(files.map((file) => file.path));
+    const removed = [...cached.keys()].filter((path) => !found.has(path));
+    const result = {
+        added: toRead.filter((file) => !cached.has(file.path)).length,
+        changed: toRead.filter((file) => cached.has(file.path)).length,
+        removed: removed.length,
+    };
+    console.log(`Discovery: ${files.length} files, ${result.added} new, ${result.changed} changed, ${result.removed} removed`);
+
+    const { tunes: read, covers } = await readMetadataForAllFiles(window, toRead, concurrency);
+    const allTunes = reused.concat(read);
+    const processingTime = (Date.now() - startTime) / 1000;
+    console.log(`Discovery completed in ${processingTime.toFixed(2)} seconds`);
+
+    const wanted = allTunes.filter((tune) => isWantedTune(tune, genres));
+    console.log(`Found ${wanted.length} tunes in the used genres`);
+    sendTunes(window, wanted);
+
+    if (toRead.length === 0 && removed.length === 0) {
+        return result;
+    }
+
+    // Write the metadata cache first so a problem with the covers can
+    // never leave a stale tune list behind
+    try {
+        await writeTunesToCache(allTunes, tuneCache);
+    } catch (error) {
+        console.log('Error caching tunes:' + error);
+    }
+
+    await updateCovers(reused, covers);
+    return result;
 }
 
 async function readCachedTunes(tuneCache: string) {

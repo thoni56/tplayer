@@ -151,6 +151,12 @@ All cache files are stored in the user's home directory (retrieved via `app.getP
 - Cover cache: `~/.tplayer_covers_cache.json`
 - Settings: `~/.tplayerrc`
 
+The metadata cache stores each file's size and modification time and holds every readable audio file, whatever its genre (tunes are filtered by `UsedGenres` when sent to the renderer). A rescan only reads new and changed files.
+
+### Music sync
+
+With `"sync": { "batch": "<path to .ffs_batch>" }` in `~/.tplayerrc` (read at startup), a sync button next to the tune count runs that FreeFileSync batch job (`src/musicSync.ts`), then rescans and reports how many files were new, changed or removed. An optional `"freeFileSync"` key overrides the program's default location.
+
 ## Development Notes
 
 - The app uses Vue 2 class-component syntax with decorators

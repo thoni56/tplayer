@@ -1,6 +1,9 @@
 import { Module } from 'vuex'
 import { TuneInfo } from '@/models/TuneInfo'
 
+// Fetching new music with FreeFileSync, see musicSync.ts
+export type SyncState = 'idle' | 'running' | 'failed'
+
 // Define the filtering module state interface
 export interface FilteringState {
   selectedGenres: string[]
@@ -9,6 +12,9 @@ export interface FilteringState {
   searchString: string
   sortingUp: boolean
   newMusicAvailable: boolean
+  syncAvailable: boolean
+  syncState: SyncState
+  syncMessage: string
 }
 
 // Helper function to get BPM from tune
@@ -25,7 +31,10 @@ export const filteringModule: Module<FilteringState, any> = {
     selectedBpmRange: 5,
     searchString: '',
     sortingUp: true,
-    newMusicAvailable: false
+    newMusicAvailable: false,
+    syncAvailable: false,
+    syncState: 'idle',
+    syncMessage: ''
   }),
 
   getters: {
@@ -85,7 +94,10 @@ export const filteringModule: Module<FilteringState, any> = {
     isSearching: (state): boolean => state.searchString.length > 0,
 
     // Check if new music is available
-    newMusicAvailable: (state): boolean => state.newMusicAvailable
+    newMusicAvailable: (state): boolean => state.newMusicAvailable,
+    syncAvailable: (state): boolean => state.syncAvailable,
+    syncState: (state): SyncState => state.syncState,
+    syncMessage: (state): string => state.syncMessage
   },
 
   mutations: {
@@ -142,6 +154,15 @@ export const filteringModule: Module<FilteringState, any> = {
 
     SET_NEW_MUSIC_AVAILABLE(state, available: boolean) {
       state.newMusicAvailable = available
+    },
+
+    SET_SYNC_AVAILABLE(state, available: boolean) {
+      state.syncAvailable = available
+    },
+
+    SET_SYNC_STATUS(state, { state: syncState, message }: { state: SyncState, message: string }) {
+      state.syncState = syncState
+      state.syncMessage = message
     }
   },
 
@@ -212,6 +233,14 @@ export const filteringModule: Module<FilteringState, any> = {
     // Action to set new music available flag
     setNewMusicAvailable({ commit }, available: boolean) {
       commit('SET_NEW_MUSIC_AVAILABLE', available)
+    },
+
+    setSyncAvailable({ commit }, available: boolean) {
+      commit('SET_SYNC_AVAILABLE', available)
+    },
+
+    setSyncStatus({ commit }, status: { state: SyncState, message: string }) {
+      commit('SET_SYNC_STATUS', status)
     }
   }
 }

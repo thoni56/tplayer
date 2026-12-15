@@ -22,12 +22,17 @@ module.exports = {
                     repo: 'tplayer',
                     releaseType: 'release'
                 }],
+                // Built on a GitHub Actions Linux runner, see
+                // .github/workflows/release-builds.yml. The AppImage
+                // updates itself through latest-linux.yml.
                 linux: {
-                    target: ['snap', 'AppImage', 'deb'],
+                    target: ['AppImage', 'deb'],
                     icon: './public/tplayer.png',
+                    category: 'Audio',
+                    artifactName: "${name}-${version}-linux.${ext}",
                 },
                 // Built unsigned on a GitHub Actions macOS runner, see
-                // .github/workflows/mac-release.yml. Squirrel.Mac refuses
+                // .github/workflows/release-builds.yml. Squirrel.Mac refuses
                 // unsigned updates, so the app only notifies about new versions.
                 // The zip is still needed for latest-mac.yml.
                 mac: {

@@ -1,0 +1,94 @@
+name: macOS and Linux release
+
+# Builds an unsigned (ad-hoc signed) universal macOS app and the Linux
+# AppImage and deb, and uploads them with latest-mac.yml and
+# latest-linux.yml to the GitHub release. Windows is built and signed
+# locally, since the signing certificate is on a smart card.
+#
+# Runs automatically when `npm run electron:publish` on Windows creates the
+# release, or manually for an existing release tag, optionally for one platform only.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, e.g. v0.25.0'
+        required: true
+      platforms:
+        description: 'Platforms to build'
+        type: choice
+        options: [all, mac, linux]
+        default: all
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    if: github.event_name == 'release' || inputs.platforms != 'linux'
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: npm
+
+      - name: Check that the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match package.json version $version"
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - name: Build and upload to the release
+        run: npx vue-cli-service electron:build --mac --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Don't look for a signing certificate; build/adhoc-sign.js signs ad hoc
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # Allow uploading to a release published more than 2 hours ago
+          EP_GH_IGNORE_TIME: 'true'
+
+  linux:
+    if: github.event_name == 'release' || inputs.platforms != 'mac'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: npm
+
+      - name: Check that the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match package.json version $version"
+            exit 1
+          fi
+
+      - run: npm ci
+
+      # Targets are given here so tags built before the Linux job existed
+      # (whose vue.config.js still lists snap) build the same way
+      - name: Build and upload to the release
+        run: npx vue-cli-service electron:build --linux AppImage deb --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_GH_IGNORE_TIME: 'true'

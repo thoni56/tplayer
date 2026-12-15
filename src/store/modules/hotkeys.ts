@@ -5,6 +5,15 @@ export interface HotkeysState {
   enabled: boolean
 }
 
+const HANDLED_KEYS = [
+  'p', 'ArrowLeft', 'BrowserBack',
+  'n', 'ArrowRight', 'BrowserForward',
+  ' ', 'Enter',
+  'f', 'PageUp',
+  's', 'PageDown',
+  'Unidentified'
+]
+
 export const hotkeysModule: Module<HotkeysState, any> = {
   namespaced: true,
 
@@ -37,6 +46,12 @@ export const hotkeysModule: Module<HotkeysState, any> = {
     async handleKeyPress({ state, dispatch }, event: KeyboardEvent) {
       if (!state.enabled) return
 
+      // Leave shortcuts like Cmd-Q to the app menu
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+
+      // Only block the keys handled here, so the menu still gets the rest.
+      // This must happen before the first await to take effect.
+      if (!HANDLED_KEYS.includes(event.key)) return
       event.preventDefault()
 
       switch (event.key) {

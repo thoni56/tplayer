@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # No routine version-update PRs; this entry only configures how
+    # Dependabot's security-update PRs behave.
+    open-pull-requests-limit: 0
+    ignore:
+      # Major upgrades (Electron, Vue 3, Vuetify, music-metadata, stream-json,
+      # the Vue CLI/webpack tooling) are left for the next major version of
+      # TPlayer, not merged one by one. Minor and patch fixes still come.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

@@ -39,15 +39,11 @@ https://claude.ai/artifact/MQXJQ8ByUeX4sPppH148RJ
 The Vuex store is already a reducer: the mutations map one-to-one onto an F#
 discriminated union of messages.
 
-More importantly, the three long-standing player bugs at the bottom of `TODO`:
-
-- pushing forward or play/pause quickly puts the player out of sync
-- needing to push play twice the first time
-- forward+play+... causing an unexpected pause
-
-all look like the same race: the async fade loops (`fadeOut`/`fadeIn` in
-`src/store/modules/player.ts`) run against a `playing: boolean`, which cannot
-represent "currently fading out". A state type such as
+The evaluation also leaned on three long-standing player bugs in `TODO`
+(player out of sync after quick presses, play needing two presses,
+unexpected pauses), reading them as one race between the async fade loops
+and a `playing: boolean` that cannot represent "currently fading out". A
+state type such as
 
 ```fsharp
 type PlayerState =
@@ -57,12 +53,16 @@ type PlayerState =
     | FadingOut of from: Tune * next: Tune option
 ```
 
-makes those states explicit, so the races become unrepresentable rather than
-patched. Likewise the `new TuneInfo('')` sentinel for "no selected tune"
-becomes a `TuneInfo option`.
+would make such races unrepresentable. Likewise the `new TuneInfo('')`
+sentinel for "no selected tune" would become a `TuneInfo option`.
 
-These bugs have been open since 2019–2022, which strengthens the structural
-argument.
+**Update, December 2026:** that argument turned out weaker than it looked.
+All three bugs are now fixed in the existing app (a4a10d2 and 1237aaf in
+2025, 03e93d0 in 2026): `playing` became the user's intent and a single
+volume loop moves the audio towards it. They were reproduced and verified by
+driving the packaged app over the Chrome DevTools Protocol. The type-level
+guarantee is still nicer than a carefully written loop, but the bugs are no
+longer a reason to rewrite. Maintenance is.
 
 ## Rejected alternatives
 

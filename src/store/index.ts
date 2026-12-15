@@ -8,7 +8,7 @@ import { TuneInfo } from '@/models/TuneInfo'
 import { startCoverPreloading } from '@/coverPreloader'
 
 // Cache for default cover to avoid repeated IPC calls
-let defaultCoverCache: string = ''
+let defaultCoverCache = ''
 
 // Helper function to ensure TuneInfo has default cover
 async function ensureDefaultCover(tune: TuneInfo): Promise<void> {
@@ -49,118 +49,118 @@ export default new Vuex.Store<RootState>({
   // Root getters that provide clean, Law of Demeter compliant access
   getters: {
     // === PLAYER STATE GETTERS ===
-    
+
     // Playback state
     isPlaying: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/isPlaying']
     },
-    
+
     isShuffling: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/isShuffling']
     },
-    
+
     // Time information
     currentTime: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/currentTime']
     },
-    
+
     totalTime: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/totalTime']
     },
-    
+
     tuneDuration: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/tuneDuration']
     },
-    
+
     remainingTime: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/remainingTime']
     },
-    
+
     playbackProgress: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/playbackProgress']
     },
-    
+
     // === CURRENT TUNE GETTERS ===
-    
+
     currentTitle: (state, getters, rootState, rootGetters) => {
       return rootState.tunes.selectedTune.title || ''
     },
-    
+
     currentArtist: (state, getters, rootState, rootGetters) => {
       return rootState.tunes.selectedTune.artist || ''
     },
-    
+
     currentAlbum: (state, getters, rootState, rootGetters) => {
       return rootState.tunes.selectedTune.album || ''
     },
-    
+
     currentBpm: (state, getters, rootState, rootGetters) => {
       return rootState.tunes.selectedTune.bpm || 0
     },
-    
+
     currentCover: (state, getters, rootState, rootGetters) => {
       // Show the list thumbnail until the full-size cover has been loaded.
       // Never return '' here: the display doesn't recover when switching back
       // from "no cover" to an image.
       return rootState.tunes.displayCover || rootState.tunes.selectedTune.cover || defaultCoverCache || '/vinyl.png'
     },
-    
+
     currentTrack: (state, getters, rootState, rootGetters) => {
       return rootState.tunes.selectedTune.track
     },
-    
+
     currentFile: (state, getters, rootState, rootGetters) => {
       return rootState.tunes.selectedTune.file || ''
     },
-    
+
     currentDuration: (state, getters, rootState, rootGetters) => {
       return rootState.tunes.selectedTune.duration || 0
     },
-    
+
     // === TUNES COLLECTION GETTERS ===
-    
+
     filteredTunes: (state, getters, rootState, rootGetters) => {
       return rootGetters['tunes/filteredTunes']
     },
-    
+
     totalTunesCount: (state, getters, rootState, rootGetters) => {
       return rootGetters['tunes/totalTunesCount']
     },
-    
+
     filteredTunesCount: (state, getters, rootState, rootGetters) => {
       return rootGetters['tunes/filteredTunesCount']
     },
-    
+
     hasTuneSelected: (state, getters, rootState, rootGetters) => {
       return rootGetters['tunes/hasTuneSelected']
     },
-    
+
     // === FILTERING STATE GETTERS ===
-    
+
     selectedBpm: (state, getters, rootState, rootGetters) => {
       return rootState.filtering.selectedBpm
     },
-    
+
     selectedBpmRange: (state, getters, rootState, rootGetters) => {
       return rootState.filtering.selectedBpmRange
     },
-    
+
     selectedGenres: (state, getters, rootState, rootGetters) => {
       return rootState.filtering.selectedGenres
     },
-    
+
     searchString: (state, getters, rootState, rootGetters) => {
       return rootState.filtering.searchString
     },
-    
+
     sortingUp: (state, getters, rootState, rootGetters) => {
       return rootState.filtering.sortingUp
     },
-    
+
     isSearching: (state, getters, rootState, rootGetters) => {
       return rootGetters['filtering/isSearching']
     },
-    
+
     hasSelectedGenres: (state, getters, rootState, rootGetters) => {
       return rootGetters['filtering/hasSelectedGenres']
     },
@@ -168,47 +168,47 @@ export default new Vuex.Store<RootState>({
     newMusicAvailable: (state, getters, rootState, rootGetters) => {
       return rootGetters['filtering/newMusicAvailable']
     },
-    
+
     // === DISCOVERY STATE GETTERS ===
-    
+
     isDiscovering: (state, getters, rootState, rootGetters) => {
       return rootGetters['tunes/isDiscovering']
     },
-    
+
     discoveryProgress: (state, getters, rootState, rootGetters) => {
       return rootGetters['tunes/discoveryProgress']
     },
-    
+
     // === HOTKEYS STATE GETTERS ===
-    
+
     hotkeysEnabled: (state, getters, rootState, rootGetters) => {
       return rootGetters['hotkeys/isEnabled']
     },
-    
+
     // === COMPOSITE GETTERS ===
-    
+
     // Check if app is ready (has tunes and not discovering)
     isAppReady: (state, getters, rootState, rootGetters) => {
       return !getters.isDiscovering && getters.totalTunesCount > 0
     },
-    
+
     // Get current status message
     statusMessage: (state, getters, rootState, rootGetters) => {
       if (getters.isDiscovering) {
         return `Discovering tunes... ${getters.discoveryProgress}%`
       }
-      
+
       if (getters.totalTunesCount === 0) {
         return 'No tunes loaded. Select a directory to scan for music.'
       }
-      
+
       if (getters.isSearching || getters.hasSelectedGenres) {
         return `Showing ${getters.filteredTunesCount} of ${getters.totalTunesCount} tunes`
       }
-      
+
       return `${getters.totalTunesCount} tunes loaded`
     },
-    
+
     // Current tune display info for UI
     currentTuneInfo: (state, getters) => {
       return {
@@ -249,16 +249,16 @@ export default new Vuex.Store<RootState>({
     async handleAvailableTunes({ commit }, tunes: TuneInfo[]) {
       // Ensure all tunes have default covers
       await Promise.all(tunes.map((tune: TuneInfo) => ensureDefaultCover(tune)))
-      
+
       // Add tunes to existing collection (for batched loading)
       commit('tunes/ADD_TUNES', tunes)
-      
+
       // Start background cover preloading
       // This will progressively load real covers for all tunes
       startCoverPreloading(this, 200)
     },
 
-    // Handle a single available tune from Electron main process  
+    // Handle a single available tune from Electron main process
     async handleAvailableTune({ commit }, tune) {
       commit('tunes/ADD_TUNE', tune)
     },
@@ -267,7 +267,7 @@ export default new Vuex.Store<RootState>({
     async handleDiscoveryProgress({ dispatch }, progress) {
       await dispatch('tunes/updateDiscoveryProgress', progress)
     },
-    
+
     // Helper action to ensure a TuneInfo instance has a default cover
     async ensureTuneHasDefaultCover({ }, tune: TuneInfo) {
       await ensureDefaultCover(tune)

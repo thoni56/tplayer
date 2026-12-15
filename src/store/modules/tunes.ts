@@ -19,7 +19,7 @@ let currentFilteringId = 0
 
 export const tunesModule: Module<TunesState, any> = {
   namespaced: true,
-  
+
   state: (): TunesState => ({
     allTunes: [],
     filteredTunes: [],
@@ -37,7 +37,7 @@ export const tunesModule: Module<TunesState, any> = {
 
     // Get tune count
     totalTunesCount: (state): number => state.allTunes.length,
-    
+
     filteredTunesCount: (state, getters): number => getters.filteredTunes.length,
 
     // Check if a tune is selected
@@ -53,10 +53,10 @@ export const tunesModule: Module<TunesState, any> = {
     nextTune: (state, getters): TuneInfo | null => {
       const filteredTunes = getters.filteredTunes
       const currentIndex = getters.currentTuneIndex
-      
+
       if (filteredTunes.length === 0) return null
       if (currentIndex === -1) return filteredTunes[0]
-      
+
       const nextIndex = currentIndex < filteredTunes.length - 1 ? currentIndex + 1 : 0
       return filteredTunes[nextIndex]
     },
@@ -65,10 +65,10 @@ export const tunesModule: Module<TunesState, any> = {
     previousTune: (state, getters): TuneInfo | null => {
       const filteredTunes = getters.filteredTunes
       const currentIndex = getters.currentTuneIndex
-      
+
       if (filteredTunes.length === 0) return null
       if (currentIndex === -1) return filteredTunes[filteredTunes.length - 1]
-      
+
       const prevIndex = currentIndex > 0 ? currentIndex - 1 : filteredTunes.length - 1
       return filteredTunes[prevIndex]
     },
@@ -77,7 +77,7 @@ export const tunesModule: Module<TunesState, any> = {
     randomTune: (state, getters): TuneInfo | null => {
       const filteredTunes = getters.filteredTunes
       if (filteredTunes.length === 0) return null
-      
+
       const randomIndex = Math.floor(Math.random() * filteredTunes.length)
       return filteredTunes[randomIndex]
     },
@@ -98,9 +98,9 @@ export const tunesModule: Module<TunesState, any> = {
       const bpms = state.allTunes
         .map(tune => tune.bpm || 0)
         .filter(bpm => bpm > 0)
-      
+
       if (bpms.length === 0) return { min: 0, max: 0 }
-      
+
       return {
         min: Math.min(...bpms),
         max: Math.max(...bpms)
@@ -155,7 +155,7 @@ export const tunesModule: Module<TunesState, any> = {
 
     SELECT_TUNE_BY_FILE(state, file: string) {
       const tune = state.allTunes.find(t => t.file === file)
-      state.selectedTune = tune ? tune : new TuneInfo('')
+      state.selectedTune = tune || new TuneInfo('')
       state.displayCover = ''
     },
 
@@ -194,7 +194,7 @@ export const tunesModule: Module<TunesState, any> = {
         Object.assign(tune, metadata)
       }
     },
-    
+
     UPDATE_TUNE_COVER(state, { file, cover }: { file: string, cover: string }) {
       const tune = state.allTunes.find(t => t.file === file)
       if (tune) {
@@ -209,47 +209,47 @@ export const tunesModule: Module<TunesState, any> = {
     async applyFilters({ commit, state, rootGetters }) {
       // Generate unique ID for this filtering operation
       const myFilteringId = ++currentFilteringId
-      
+
       commit('SET_FILTERING', true)
-      
+
       // Yield once to allow UI to show "filtering" state
       await new Promise<void>(resolve => setTimeout(resolve, 0))
-      
+
       // Check cancellation
       if (myFilteringId !== currentFilteringId) {
         return
       }
-      
+
       const filterFunction = rootGetters['filtering/tunePassesAllFilters']
-      const CHUNK_SIZE = 250  // Smaller chunks = more responsive UI
+      const CHUNK_SIZE = 250 // Smaller chunks = more responsive UI
       const filtered: TuneInfo[] = []
-      
+
       // Process in chunks
       for (let i = 0; i < state.allTunes.length; i += CHUNK_SIZE) {
         // Check if we've been superseded
         if (myFilteringId !== currentFilteringId) {
-          return  // Abort this filtering operation
+          return // Abort this filtering operation
         }
-        
+
         const chunk = state.allTunes.slice(i, i + CHUNK_SIZE)
         const chunkFiltered = chunk.filter(filterFunction)
         filtered.push(...chunkFiltered)
-        
+
         // Yield to browser (except on last chunk to avoid extra delay)
         if (i + CHUNK_SIZE < state.allTunes.length) {
           await new Promise<void>(resolve => setTimeout(resolve, 0))
         }
       }
-      
+
       // Final cancellation check before expensive sort
       if (myFilteringId !== currentFilteringId) {
         return
       }
-      
+
       // Sort once at the end
       const sortFunction = rootGetters['filtering/sortTunes']
       const sorted = sortFunction(filtered)
-      
+
       // Final check and commit
       if (myFilteringId === currentFilteringId) {
         commit('SET_FILTERED_TUNES', sorted)
@@ -285,7 +285,7 @@ export const tunesModule: Module<TunesState, any> = {
       return null
     },
 
-    // Action to select previous tune in filtered list  
+    // Action to select previous tune in filtered list
     async selectPreviousTune({ commit, getters }) {
       const previousTune = getters.previousTune
       if (previousTune) {

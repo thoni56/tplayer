@@ -18,7 +18,7 @@ function getBPM(tune: TuneInfo): number {
 
 export const filteringModule: Module<FilteringState, any> = {
   namespaced: true,
-  
+
   state: (): FilteringState => ({
     selectedGenres: [],
     selectedBpm: 120,
@@ -36,7 +36,7 @@ export const filteringModule: Module<FilteringState, any> = {
       return tune.genre ? tune.genre.some((g) => state.selectedGenres.includes(g)) : false
     },
 
-    // BPM filter function  
+    // BPM filter function
     bpmFilter: (state) => (tune: TuneInfo): boolean => {
       const bpm = state.selectedBpm
       const bpmRange = state.selectedBpmRange
@@ -47,27 +47,27 @@ export const filteringModule: Module<FilteringState, any> = {
 
     // Text search filter function
     searchMatch: (state) => (text: string | undefined): boolean => {
-      return state.searchString === '' || 
+      return state.searchString === '' ||
         (text ? text.toUpperCase().includes(state.searchString.toUpperCase()) : false)
     },
 
     textFilter: (state, getters) => (tune: TuneInfo): boolean => {
-      return getters.searchMatch(tune.title) || 
-             getters.searchMatch(tune.artist) || 
+      return getters.searchMatch(tune.title) ||
+             getters.searchMatch(tune.artist) ||
              getters.searchMatch(tune.album)
     },
 
     // Combined filter function
     tunePassesAllFilters: (state, getters) => (tune: TuneInfo): boolean => {
-      return getters.genreFilter(tune) && 
-             getters.bpmFilter(tune) && 
+      return getters.genreFilter(tune) &&
+             getters.bpmFilter(tune) &&
              getters.textFilter(tune)
     },
 
     // Sorting function
     sortTunes: (state) => (tunes: TuneInfo[]): TuneInfo[] => {
       const sortedTunes = [...tunes] // Create copy to avoid mutating original
-      
+
       if (state.sortingUp) {
         return sortedTunes.sort((tune1, tune2) => getBPM(tune1) - getBPM(tune2))
       } else {
@@ -152,7 +152,7 @@ export const filteringModule: Module<FilteringState, any> = {
       commit('SET_BPM', validBpm)
       await dispatch('tunes/applyFilters', null, { root: true })
     },
-    
+
     // Action to adjust BPM by a delta value (for hotkeys)
     async adjustBpm({ state, commit, dispatch }, delta: number) {
       const newBpm = state.selectedBpm + delta
@@ -161,7 +161,7 @@ export const filteringModule: Module<FilteringState, any> = {
       await dispatch('tunes/applyFilters', null, { root: true })
     },
 
-    // Action to change BPM range with validation  
+    // Action to change BPM range with validation
     async changeBpmRange({ commit, dispatch }, range: number) {
       const validRange = Math.max(0, Math.min(300, range)) // Clamp between 0-300
       commit('SET_BPM_RANGE', validRange)

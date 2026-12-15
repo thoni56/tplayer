@@ -6,10 +6,18 @@ import { discoverTunes } from './tuneFinder';
 import datauri from 'file-to-datauri';
 import installExtension, { VUEJS_DEVTOOLS } from 'electron-devtools-installer';
 import path from 'path';
-import fs from 'fs';
+import fs, { createReadStream } from 'fs';
 import { UsedGenres } from './genres';
 
-var settings = require('user-settings').file('.tplayerrc');
+import { autoUpdater } from 'electron-updater';
+import log from 'electron-log';
+
+import { readTunesFromCache, writeCoverCache } from './tuneCache';
+import { isThumbnailSized, makeThumbnail, readFullCover } from './coverImages';
+import { parser } from 'stream-json';
+import { streamObject } from 'stream-json/streamers/StreamObject';
+
+const settings = require('user-settings').file('.tplayerrc');
 
 // Older versions also stored the tune list (with covers) in .tplayerrc, which
 // made it many MB and slow to read. Drop everything but the settings in use.
@@ -21,7 +29,7 @@ Object.keys(settings.get())
         settings.unset(key);
     });
 
-var autoloadDirectory = settings.get('autoload') ? settings.get('autoload')[0] : undefined;
+const autoloadDirectory = settings.get('autoload') ? settings.get('autoload')[0] : undefined;
 const userHome = app.getPath('home');
 const metadataCache = userHome + '/.tplayer_metadata_cache.json';
 
@@ -43,9 +51,6 @@ const isDevelopment = process.env.NODE_ENV !== 'production';
 // Keep a global reference of the window object, if you don't, the window will
 // be closed automatically when the JavaScript object is garbage collected.
 let window: BrowserWindow | null;
-
-import { autoUpdater } from 'electron-updater';
-import log from 'electron-log';
 
 // Enable auto-updates for open-source apps hosted on GitHub
 // Write updater activity to a file so update problems can be diagnosed on
@@ -111,7 +116,7 @@ function startMarkerFileChecking() {
     }
 
     const markerFilePath = path.join(autoloadDirectory, MARKER_FILE_NAME);
-    
+
     markerFileCheckInterval = setInterval(() => {
         if (fs.existsSync(markerFilePath)) {
             console.log('Marker file detected:', markerFilePath);
@@ -123,7 +128,7 @@ function startMarkerFileChecking() {
             stopMarkerFileChecking();
         }
     }, MARKER_CHECK_INTERVAL);
-    
+
     console.log('Started marker file checking:', markerFilePath);
 }
 
@@ -139,9 +144,9 @@ function deleteMarkerFile() {
     if (!autoloadDirectory) {
         return;
     }
-    
+
     const markerFilePath = path.join(autoloadDirectory, MARKER_FILE_NAME);
-    
+
     if (fs.existsSync(markerFilePath)) {
         try {
             fs.unlinkSync(markerFilePath);
@@ -296,12 +301,6 @@ if (isDevelopment) {
         });
     }
 }
-
-import { readTunesFromCache, writeCoverCache } from './tuneCache';
-import { isThumbnailSized, makeThumbnail, readFullCover } from './coverImages';
-import { createReadStream } from 'fs';
-import { parser } from 'stream-json';
-import { streamObject } from 'stream-json/streamers/StreamObject';
 ipcMain.on('renderer-ready', () => {
     console.log('renderer-ready');
     if (fs.existsSync(metadataCache)) {
@@ -309,7 +308,7 @@ ipcMain.on('renderer-ready', () => {
         readTunesFromCache(metadataCache).then((tunesData) => {
             const tunes = tunesData as any[];
             const defaultCover = getDefaultCover();
-            
+
             // Send tunes in batches to avoid IPC size limits
             const BATCH_SIZE = 100;
             for (let i = 0; i < tunes.length; i += BATCH_SIZE) {
@@ -334,16 +333,16 @@ ipcMain.on('discover-tunes', () => {
     if (dir) {
         // Delete marker file if it exists
         deleteMarkerFile();
-        
+
         // Reset the new music available state
         if (window && window.webContents) {
             window.webContents.send('new-music-available', false);
         }
-        
+
         window?.webContents.send('clear-tunes', []);
         discoverTunes(window!, dir[0], UsedGenres, metadataCache);
         settings.set('autoload', dir);
-        
+
         // Restart marker file checking after discovery
         startMarkerFileChecking();
     }
@@ -365,46 +364,46 @@ class CoverCacheManager {
     private static instance: CoverCacheManager;
     private cache: { [key: string]: string } | null = null;
     private loadingPromise: Promise<{ [key: string]: string }> | null = null;
-    
+
     private constructor() {}
-    
+
     public static getInstance(): CoverCacheManager {
         if (!CoverCacheManager.instance) {
             CoverCacheManager.instance = new CoverCacheManager();
         }
         return CoverCacheManager.instance;
     }
-    
+
     public async getCache(): Promise<{ [key: string]: string }> {
         // If already loaded, return cached result immediately
         if (this.cache !== null) {
             return this.cache;
         }
-        
+
         // If currently loading, wait for existing promise
         if (this.loadingPromise !== null) {
             console.log('Cover cache already loading, waiting for completion...');
             return this.loadingPromise;
         }
-    
+
         // Start loading process - create promise that will be shared by all concurrent requests
         console.log('Starting cover cache loading...');
         this.loadingPromise = this.performLoad();
-        
+
         return this.loadingPromise;
     }
-    
+
     private async performLoad(): Promise<{ [key: string]: string }> {
         const coverCachePath = userHome + '/.tplayer_covers_cache.json';
-        
+
         try {
             if (fs.existsSync(coverCachePath)) {
                 console.log('Loading cover cache for on-demand access...');
                 const startTime = Date.now();
-                
+
                 // Use streaming JSON parser to avoid V8 string length limits
                 const loadedCache = await streamParseJsonObjectUsingStreamJson(coverCachePath);
-                
+
                 const loadTime = (Date.now() - startTime) / 1000;
                 const coverCount = Object.keys(loadedCache).length;
                 console.log(`Cover cache loaded in ${loadTime.toFixed(2)}s (${coverCount} covers available)`);
@@ -479,14 +478,14 @@ function streamParseJsonObjectUsingStreamJson(filePath: string): Promise<{ [key:
     return new Promise((resolve, reject) => {
         const result: { [key: string]: string } = {};
         let isResolved = false;
-        
+
         try {
             // For JSON objects, use streamObject to parse key-value pairs
             const fileStream = createReadStream(filePath);
             const pipeline = fileStream
                 .pipe(parser())
                 .pipe(streamObject());
-            
+
             const cleanup = () => {
                 try {
                     if (fileStream && !fileStream.destroyed) {
@@ -499,7 +498,7 @@ function streamParseJsonObjectUsingStreamJson(filePath: string): Promise<{ [key:
                     console.warn('Cleanup error in streamParseJsonObjectUsingStreamJson:', cleanupError);
                 }
             };
-            
+
             pipeline.on('data', (data) => {
                 try {
                     // data.key is the object key (file path)
@@ -511,7 +510,7 @@ function streamParseJsonObjectUsingStreamJson(filePath: string): Promise<{ [key:
                     console.error('Error processing data in stream parser:', dataError);
                 }
             });
-            
+
             pipeline.on('end', () => {
                 if (!isResolved) {
                     isResolved = true;
@@ -519,7 +518,7 @@ function streamParseJsonObjectUsingStreamJson(filePath: string): Promise<{ [key:
                     resolve(result);
                 }
             });
-            
+
             pipeline.on('error', (error) => {
                 if (!isResolved) {
                     isResolved = true;
@@ -527,7 +526,7 @@ function streamParseJsonObjectUsingStreamJson(filePath: string): Promise<{ [key:
                     reject(error);
                 }
             });
-            
+
             fileStream.on('error', (error) => {
                 if (!isResolved) {
                     isResolved = true;
@@ -535,7 +534,6 @@ function streamParseJsonObjectUsingStreamJson(filePath: string): Promise<{ [key:
                     reject(error);
                 }
             });
-            
         } catch (error) {
             if (!isResolved) {
                 isResolved = true;
@@ -553,11 +551,11 @@ export function getDefaultCover(): string {
     if (defaultCoverBase64 !== null) {
         return defaultCoverBase64;
     }
-    
+
     try {
         // In development, assets are in bundled/ subdirectory
         // In production, assets are directly in __dirname
-        const vinylPath = isDevelopment 
+        const vinylPath = isDevelopment
             ? path.join(__dirname, 'bundled', 'vinyl.png')
             : path.join(__dirname, 'vinyl.png');
         if (fs.existsSync(vinylPath)) {
@@ -586,7 +584,7 @@ ipcMain.handle('getCoverForTune', async (event: any, filePath: string) => {
     try {
         const covers = await loadCoverCache();
         const cover = covers[filePath];
-        
+
         if (cover) {
             console.log(`Real cover found for: ${filePath.split('\\').pop()}`);
             return { cover: cover, isReal: true };

@@ -28,9 +28,9 @@ export class TuneInfo {
         cover?: IPicture
     ) {
         this.file = file;
-        this.title = title ? title : '';
-        this.artist = artist ? artist : '';
-        this.album = album ? album : '';
+        this.title = title || '';
+        this.artist = artist || '';
+        this.album = album || '';
         this.genre = genre ? this.genresToGenres(genre) : [];
         this.bpm = bpm ? Math.round(bpm) : undefined;
         this.cover = ''; // Will be set by the application after construction

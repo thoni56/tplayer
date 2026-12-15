@@ -29,7 +29,7 @@ export function discoverTunes(
     emitter.on('end', () => {
         console.log(`Starting metadata processing for ${files.length} files with concurrency: ${concurrency}`);
         const startTime = Date.now();
-        
+
         readMetadataForAllFiles(window, files, genres, concurrency).then(async ({ tunes, coverCache }) => {
             const endTime = Date.now();
             const processingTime = (endTime - startTime) / 1000;
@@ -67,7 +67,7 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
     let validTunesCount = 0;
     let coversExtracted = 0;
     const totalFiles = files.length;
-    
+
     // Progress reporting function with throttling to avoid UI spam
     let lastProgressUpdate = 0;
     const updateProgress = () => {
@@ -82,7 +82,7 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
     // Process files in chunks to control concurrency
     for (let i = 0; i < files.length; i += concurrency) {
         const chunk = files.slice(i, i + concurrency);
-        
+
         // Process this chunk concurrently
         const promises = chunk.map(async (filePath) => {
             try {
@@ -90,7 +90,7 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
                 const tuneInfo = new TuneInfo(filePath);
                 tuneInfo.cover = getDefaultCover(); // Set default cover after construction
                 tuneInfo.fillFromCommonTags(metadata);
-                
+
                 // Keep only a small thumbnail of the cover; the full-size cover
                 // is read from the file when the tune is displayed
                 if (metadata.common.picture && metadata.common.picture.length > 0) {
@@ -100,13 +100,13 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
                         coversExtracted++;
                     }
                 }
-                
+
                 // Check if this tune matches the genre filter
                 const isValidGenre = genres.some((g) => tuneInfo.genre && tuneInfo.genre.includes(g));
-                
+
                 processedCount++;
                 updateProgress();
-                
+
                 if (isValidGenre) {
                     validTunesCount++;
                     return tuneInfo;
@@ -120,28 +120,28 @@ async function readMetadataForAllFiles(window: BrowserWindow, files: string[], g
                 return null;
             }
         });
-        
+
         // Wait for all files in this chunk to complete
         const results = await Promise.all(promises);
-        
+
         // Add valid results to our collection
         results.forEach(result => {
             if (result !== null) {
                 allTunes.push(result);
             }
         });
-        
+
         // Optional: Add a small delay between chunks to prevent overwhelming the system
         if (i + concurrency < files.length) {
             await new Promise(resolve => setTimeout(resolve, 1));
         }
     }
-    
+
     // Ensure final progress update
     window.webContents.send('discovery-progress', 100);
 
     console.log(`Processing completed: ${validTunesCount} valid tunes from ${totalFiles} files`);
-    console.log(`Covers extracted: ${coversExtracted} (${(coversExtracted/totalFiles*100).toFixed(1)}% of files had covers)`);
+    console.log(`Covers extracted: ${coversExtracted} (${(coversExtracted / totalFiles * 100).toFixed(1)}% of files had covers)`);
     return { tunes: allTunes, coverCache };
 }
 

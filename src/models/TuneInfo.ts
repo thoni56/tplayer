@@ -1,9 +1,4 @@
-import { IPicture } from 'music-metadata/lib/type';
 import { IAudioMetadata } from 'music-metadata';
-
-function pictureToHTML(picture: IPicture) {
-    return 'data:' + picture.format + ';base64,' + picture.data.toString('base64');
-}
 
 export class TuneInfo {
     public file: string;
@@ -17,22 +12,13 @@ export class TuneInfo {
     public cover?: string;
     public coverLoaded?: boolean; // Flag to indicate if real cover has been loaded
 
-    constructor(file: string);
-    constructor(
-        file: string,
-        title?: string,
-        artist?: string,
-        album?: string,
-        genre?: string[],
-        bpm?: number,
-        cover?: IPicture
-    ) {
+    constructor(file: string) {
         this.file = file;
-        this.title = title || '';
-        this.artist = artist || '';
-        this.album = album || '';
-        this.genre = genre ? this.genresToGenres(genre) : [];
-        this.bpm = bpm ? Math.round(bpm) : undefined;
+        this.title = '';
+        this.artist = '';
+        this.album = '';
+        this.genre = [];
+        this.bpm = undefined;
         this.cover = ''; // Will be set by the application after construction
         this.coverLoaded = false; // Real cover not loaded yet
     }

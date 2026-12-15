@@ -358,7 +358,7 @@ export const playerModule: Module<PlayerState, any> = {
     },
 
     // Play/pause toggle
-    async playOrPause({ state, dispatch, rootGetters }) {
+    async playOrPause({ state, dispatch }) {
       if (state.playing) {
         await dispatch('pause')
       } else {

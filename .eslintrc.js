@@ -22,7 +22,14 @@ module.exports = {
     ],
     rules: {
         'vuetify/no-deprecated-classes': 'warn',
-        'vuetify/grid-usage': 'warn',
+        // Protocol and IPC callbacks take objects, not Node-style errors
+        'node/no-callback-literal': 'off',
+        // Allow private constructors (singletons)
+        'no-useless-constructor': 'off',
+        '@typescript-eslint/no-useless-constructor': 'error',
+        '@typescript-eslint/no-empty-function': ['error', { allow: ['private-constructors'] }],
+        // Destructuring to omit properties is fine
+        '@typescript-eslint/no-unused-vars': ['warn', { ignoreRestSiblings: true }],
         // House style: 4-space indents and semicolons, unlike 'standard'
         indent: ['error', 4, { SwitchCase: 1 }],
         semi: ['error', 'always'],
@@ -30,6 +37,13 @@ module.exports = {
         'comma-dangle': ['error', 'only-multiline'],
     },
     overrides: [
+        {
+            // Plain CommonJS (preload script)
+            files: ['*.js'],
+            rules: {
+                '@typescript-eslint/no-var-requires': 'off',
+            },
+        },
         {
             // The store is written in plain 'standard' style
             files: ['src/store/**/*.ts', 'src/coverPreloader.ts'],

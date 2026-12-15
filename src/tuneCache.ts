@@ -4,10 +4,6 @@ import { streamArray } from 'stream-json/streamers/StreamArray';
 
 import { TuneInfo } from './models/TuneInfo';
 
-function sleep(millis: number): Promise<any> {
-    return new Promise((resolve) => setTimeout(resolve, millis));
-}
-
 export function readTunesFromCache(tuneCache: string) {
     return new Promise((resolve, reject) => {
         const tunes: TuneInfo[] = [];

@@ -82,38 +82,38 @@ export default new Vuex.Store<RootState>({
 
     // === CURRENT TUNE GETTERS ===
 
-    currentTitle: (state, getters, rootState, rootGetters) => {
+    currentTitle: (state, getters, rootState) => {
       return rootState.tunes.selectedTune.title || ''
     },
 
-    currentArtist: (state, getters, rootState, rootGetters) => {
+    currentArtist: (state, getters, rootState) => {
       return rootState.tunes.selectedTune.artist || ''
     },
 
-    currentAlbum: (state, getters, rootState, rootGetters) => {
+    currentAlbum: (state, getters, rootState) => {
       return rootState.tunes.selectedTune.album || ''
     },
 
-    currentBpm: (state, getters, rootState, rootGetters) => {
+    currentBpm: (state, getters, rootState) => {
       return rootState.tunes.selectedTune.bpm || 0
     },
 
-    currentCover: (state, getters, rootState, rootGetters) => {
+    currentCover: (state, getters, rootState) => {
       // Show the list thumbnail until the full-size cover has been loaded.
       // Never return '' here: the display doesn't recover when switching back
       // from "no cover" to an image.
       return rootState.tunes.displayCover || rootState.tunes.selectedTune.cover || defaultCoverCache || '/vinyl.png'
     },
 
-    currentTrack: (state, getters, rootState, rootGetters) => {
+    currentTrack: (state, getters, rootState) => {
       return rootState.tunes.selectedTune.track
     },
 
-    currentFile: (state, getters, rootState, rootGetters) => {
+    currentFile: (state, getters, rootState) => {
       return rootState.tunes.selectedTune.file || ''
     },
 
-    currentDuration: (state, getters, rootState, rootGetters) => {
+    currentDuration: (state, getters, rootState) => {
       return rootState.tunes.selectedTune.duration || 0
     },
 
@@ -137,23 +137,23 @@ export default new Vuex.Store<RootState>({
 
     // === FILTERING STATE GETTERS ===
 
-    selectedBpm: (state, getters, rootState, rootGetters) => {
+    selectedBpm: (state, getters, rootState) => {
       return rootState.filtering.selectedBpm
     },
 
-    selectedBpmRange: (state, getters, rootState, rootGetters) => {
+    selectedBpmRange: (state, getters, rootState) => {
       return rootState.filtering.selectedBpmRange
     },
 
-    selectedGenres: (state, getters, rootState, rootGetters) => {
+    selectedGenres: (state, getters, rootState) => {
       return rootState.filtering.selectedGenres
     },
 
-    searchString: (state, getters, rootState, rootGetters) => {
+    searchString: (state, getters, rootState) => {
       return rootState.filtering.searchString
     },
 
-    sortingUp: (state, getters, rootState, rootGetters) => {
+    sortingUp: (state, getters, rootState) => {
       return rootState.filtering.sortingUp
     },
 
@@ -188,12 +188,12 @@ export default new Vuex.Store<RootState>({
     // === COMPOSITE GETTERS ===
 
     // Check if app is ready (has tunes and not discovering)
-    isAppReady: (state, getters, rootState, rootGetters) => {
+    isAppReady: (state, getters) => {
       return !getters.isDiscovering && getters.totalTunesCount > 0
     },
 
     // Get current status message
-    statusMessage: (state, getters, rootState, rootGetters) => {
+    statusMessage: (state, getters) => {
       if (getters.isDiscovering) {
         return `Discovering tunes... ${getters.discoveryProgress}%`
       }
@@ -224,21 +224,8 @@ export default new Vuex.Store<RootState>({
     }
   },
 
-  // Root mutations for operations that affect multiple modules
-  mutations: {
-    // Reset entire application state
-    RESET_ALL_STATE(state) {
-      // This would be handled by calling reset actions on each module
-    }
-  },
-
   // Root actions for complex operations
   actions: {
-    // Initialize the application
-    async initializeApp({ dispatch }) {
-      // Any initialization logic that spans multiple modules
-    },
-
     // Reset all filters and selection
     async resetAll({ dispatch }) {
       await dispatch('filtering/resetFilters')
@@ -266,12 +253,6 @@ export default new Vuex.Store<RootState>({
     // Handle discovery progress from Electron main process
     async handleDiscoveryProgress({ dispatch }, progress) {
       await dispatch('tunes/updateDiscoveryProgress', progress)
-    },
-
-    // Helper action to ensure a TuneInfo instance has a default cover
-    async ensureTuneHasDefaultCover({ }, tune: TuneInfo) {
-      await ensureDefaultCover(tune)
-      return tune
     }
   }
 })

@@ -17,6 +17,8 @@ import { isThumbnailSized, makeThumbnail, readFullCover } from './coverImages';
 import { parser } from 'stream-json';
 import { streamObject } from 'stream-json/streamers/StreamObject';
 
+// user-settings has no type declarations
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const settings = require('user-settings').file('.tplayerrc');
 
 // Older versions also stored the tune list (with covers) in .tplayerrc, which

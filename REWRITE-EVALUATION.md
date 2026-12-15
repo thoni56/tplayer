@@ -85,6 +85,7 @@ never the main reason, and are no longer a reason at all. The platform is
 
 | Stack       | Reason                                                              |
 |-------------|---------------------------------------------------------------------|
+| Modernised Electron | Current Electron + Vue 3 + Vite is close to a full UI rewrite anyway (Vuetify 2 → 3 is not an upgrade path), and stays on npm, so the platform churn that is the main reason would return |
 | Tauri       | Linux WebKitGTK needs GStreamer plugins for mp3/aac in `<audio>`    |
 | Flutter     | Weakest audio tag-reading ecosystem                                 |
 | Rust + Iced | No responsive layout queries; UI would be largely hand-built        |

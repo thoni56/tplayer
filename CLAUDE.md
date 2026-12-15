@@ -151,6 +151,8 @@ All cache files are stored in the user's home directory (retrieved via `app.getP
 - Cover cache: `~/.tplayer_covers_cache.json`
 - Settings: `~/.tplayerrc`
 
+`~/.tplayerrc` is often edited by hand. If it can't be read, `src/settings.ts` shows the error with its line and column and offers to quit or continue; continuing keeps settings in memory and never writes the file, and tunes still load from the metadata cache.
+
 The metadata cache stores each file's size and modification time and holds every readable audio file, whatever its genre (tunes are filtered by `UsedGenres` when sent to the renderer). A rescan only reads new and changed files.
 
 ### Music sync

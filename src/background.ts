@@ -10,6 +10,7 @@ import fs, { createReadStream } from 'fs';
 import { UsedGenres } from './genres';
 import { TuneInfo } from './models/TuneInfo';
 import { runSync, syncConfig } from './musicSync';
+import { confirmBrokenSettings, settings } from './settings';
 
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
@@ -18,10 +19,6 @@ import { readTunesFromCache, writeCoverCache } from './tuneCache';
 import { isThumbnailSized, makeThumbnail, readFullCover } from './coverImages';
 import { parser } from 'stream-json';
 import { streamObject } from 'stream-json/streamers/StreamObject';
-
-// user-settings has no type declarations
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const settings = require('user-settings').file('.tplayerrc');
 
 // Older versions also stored the tune list (with covers) in .tplayerrc, which
 // made it many MB and slow to read. Drop everything but the settings in use.
@@ -293,6 +290,10 @@ app.on('ready', async () => {
         console.warn('Failed to install app protocol fallback:', e);
     }
 
+    if (!confirmBrokenSettings()) {
+        app.quit();
+        return;
+    }
     await createWindow();
 });
 

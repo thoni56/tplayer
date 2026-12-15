@@ -23,6 +23,20 @@ module.exports = {
     rules: {
         'vuetify/no-deprecated-classes': 'warn',
         'vuetify/grid-usage': 'warn',
-        // Add or adjust rules as needed for TypeScript
+        // House style: 4-space indents and semicolons, unlike 'standard'
+        indent: ['error', 4, { SwitchCase: 1 }],
+        semi: ['error', 'always'],
+        'space-before-function-paren': ['error', { anonymous: 'always', named: 'never', asyncArrow: 'always' }],
+        'comma-dangle': ['error', 'only-multiline'],
     },
+    overrides: [
+        {
+            // The store is written in plain 'standard' style
+            files: ['src/store/**/*.ts', 'src/coverPreloader.ts'],
+            rules: {
+                indent: ['error', 2, { SwitchCase: 1 }],
+                semi: ['error', 'never'],
+            },
+        },
+    ],
 };

@@ -21,14 +21,12 @@ import { parser } from 'stream-json';
 import { streamObject } from 'stream-json/streamers/StreamObject';
 
 // Older versions also stored the tune list (with covers) in .tplayerrc, which
-// made it many MB and slow to read. Drop everything but the settings in use.
-const KNOWN_SETTINGS = ['autoload', 'sync'];
-Object.keys(settings.get())
-    .filter((key) => !KNOWN_SETTINGS.includes(key))
-    .forEach((key) => {
-        console.log(`Removing obsolete setting '${key}' from .tplayerrc`);
-        settings.unset(key);
-    });
+// made it many MB and slow to read. Remove only that, and keep any setting
+// this version doesn't know, as a newer version may have written it.
+if (settings.get('tunes') !== undefined) {
+    console.log("Removing obsolete setting 'tunes' from .tplayerrc");
+    settings.unset('tunes');
+}
 
 const autoloadDirectory = settings.get('autoload') ? settings.get('autoload')[0] : undefined;
 const userHome = app.getPath('home');

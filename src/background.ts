@@ -45,8 +45,13 @@ const isDevelopment = process.env.NODE_ENV !== 'production';
 let window: BrowserWindow | null;
 
 import { autoUpdater } from 'electron-updater';
+import log from 'electron-log';
 
 // Enable auto-updates for open-source apps hosted on GitHub
+// Write updater activity to a file so update problems can be diagnosed on
+// installed machines: %APPDATA%\tplayer\logs\main.log on Windows
+log.transports.file.level = 'info';
+autoUpdater.logger = log;
 
 // Standard scheme must be registered before the app is ready
 protocol.registerSchemesAsPrivileged([
@@ -62,11 +67,11 @@ protocol.registerSchemesAsPrivileged([
 const title = 'Tplayer - ' + app.getVersion();
 
 autoUpdater.on('update-available', (info) => {
-    console.log('update-available', info);
+    log.info('update-available', info);
 });
 
 autoUpdater.on('error', (error) => {
-    console.error('Auto-updater error:', error);
+    log.error('Auto-updater error:', error);
 });
 
 // Marker file checking functionality
@@ -137,7 +142,7 @@ async function createWindow() {
         try {
             autoUpdater.checkForUpdates();
         } catch (error) {
-            console.error('Failed to check for updates:', error);
+            log.error('Failed to check for updates:', error);
         }
         // Load the url of the dev server if in development mode
         window
@@ -164,7 +169,7 @@ async function createWindow() {
         try {
             autoUpdater.checkForUpdatesAndNotify();
         } catch (error) {
-            console.error('Failed to check for updates:', error);
+            log.error('Failed to check for updates:', error);
         }
         createProtocol('app');
         // Load the index.html when not in development

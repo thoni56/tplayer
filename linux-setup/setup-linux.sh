@@ -21,6 +21,7 @@ set -euo pipefail
 USER_NAME=ldt
 KIT="$(cd "$(dirname "$0")" && pwd)"
 RELEASES=https://github.com/thoni56/tplayer/releases/latest/download
+ICON_URL=https://raw.githubusercontent.com/thoni56/tplayer/main/public/tplayer.png
 STAMP=$(date +%Y%m%d-%H%M%S)
 
 say()  { echo; echo "== $*"; }
@@ -98,6 +99,17 @@ else
 fi
 chmod +x "$APPIMAGE"
 
+say "TPlayer icon"
+ICON="$HOME/.local/share/icons/tplayer.png"
+mkdir -p "$(dirname "$ICON")"
+if [ -f "$ICON" ]; then
+    echo "Already installed: $ICON"
+else
+    wget -q -O "$ICON.part" "$ICON_URL"
+    mv "$ICON.part" "$ICON"
+    echo "Installed $ICON"
+fi
+
 say "Autostart and app menu"
 # systemd-inhibit keeps the computer from sleeping for as long as TPlayer runs.
 # GNOME's screen blanking and lock screen ignore that, so on GNOME (Zorin)
@@ -115,7 +127,7 @@ cat > "$launcher" <<EOF
 Type=Application
 Name=TPlayer
 Comment=Music player for dance classes
-Icon=multimedia-audio-player
+Icon=$ICON
 Exec=$exec_line
 Terminal=false
 Categories=AudioVideo;Audio;Player;

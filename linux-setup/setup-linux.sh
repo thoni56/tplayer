@@ -77,18 +77,46 @@ else
 fi
 
 say "TPlayer"
+# The file name has no version in it, so the updater replaces this file in
+# place and the launchers below keep working after an update. (With a version
+# in the name, the updater would write a new file next to it instead.)
+APPIMAGE="$HOME/Applications/tplayer.AppImage"
 mkdir -p "$HOME/Applications"
-existing=$(find "$HOME/Applications" -maxdepth 1 -name 'tplayer-*-linux.AppImage' | head -n 1)
-if [ -n "$existing" ]; then
-    echo "Already installed: $existing (it updates itself)"
+versioned=$(find "$HOME/Applications" -maxdepth 1 -name 'tplayer-*-linux.AppImage' | head -n 1)
+if [ -f "$APPIMAGE" ]; then
+    echo "Already installed: $APPIMAGE (it updates itself)"
+elif [ -n "$versioned" ]; then
+    mv "$versioned" "$APPIMAGE"
+    echo "Renamed $versioned to $APPIMAGE"
 else
     name=$(wget -qO- "$RELEASES/latest-linux.yml" | sed -n 's/^path: *//p' | tr -d '\r')
     [ -n "$name" ] || fail "could not find the latest TPlayer release"
     echo "Downloading $name"
-    wget -q --show-progress -O "$HOME/Applications/$name.part" "$RELEASES/$name"
-    mv "$HOME/Applications/$name.part" "$HOME/Applications/$name"
-    chmod +x "$HOME/Applications/$name"
-    echo "Installed $HOME/Applications/$name"
+    wget -q --show-progress -O "$APPIMAGE.part" "$RELEASES/$name"
+    mv "$APPIMAGE.part" "$APPIMAGE"
+    echo "Installed $APPIMAGE"
 fi
+chmod +x "$APPIMAGE"
 
-say "Done. Start TPlayer from ~/Applications."
+say "Autostart and app menu"
+# systemd-inhibit keeps the computer from sleeping for as long as TPlayer runs.
+# Updates are installed when TPlayer quits, and it doesn't restart itself, so
+# every TPlayer started from these launchers runs under the inhibitor.
+launcher=$(mktemp)
+cat > "$launcher" <<EOF
+[Desktop Entry]
+Type=Application
+Name=TPlayer
+Comment=Music player for dance classes
+Icon=multimedia-audio-player
+Exec=systemd-inhibit --what=sleep:idle --who=TPlayer "--why=Playing music" $APPIMAGE
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+X-GNOME-Autostart-enabled=true
+EOF
+mkdir -p "$HOME/.config/autostart" "$HOME/.local/share/applications"
+install_file "$launcher" "$HOME/.config/autostart/tplayer.desktop"
+install_file "$launcher" "$HOME/.local/share/applications/tplayer.desktop"
+rm -f "$launcher"
+
+say "Done. TPlayer starts when $USER_NAME logs in, or from the app menu."

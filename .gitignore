@@ -3,6 +3,8 @@ node_modules
 /dist
 /testdata
 Testdata för Tplayer.ffs_batch
+# FreeFileSync batch jobs hold the sync password (pass64=)
+*.ffs_batch
 
 *~
 

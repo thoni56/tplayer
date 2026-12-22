@@ -1,0 +1,9 @@
+{
+  "autoload": [
+    "/home/ldt/Musik"
+  ],
+  "sync": {
+    "batch": "/home/ldt/Synkronisera LDT Music.ffs_batch",
+    "freeFileSync": "/usr/local/bin/freefilesync"
+  }
+}

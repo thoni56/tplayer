@@ -100,8 +100,15 @@ chmod +x "$APPIMAGE"
 
 say "Autostart and app menu"
 # systemd-inhibit keeps the computer from sleeping for as long as TPlayer runs.
-# Updates are installed when TPlayer quits, and it doesn't restart itself, so
-# every TPlayer started from these launchers runs under the inhibitor.
+# GNOME's screen blanking and lock screen ignore that, so on GNOME (Zorin)
+# gnome-session-inhibit blocks those too. Updates are installed when TPlayer
+# quits, and it doesn't restart itself, so every TPlayer started from these
+# launchers runs under the inhibitors.
+exec_line="$APPIMAGE"
+if command -v gnome-session-inhibit >/dev/null; then
+    exec_line="gnome-session-inhibit --inhibit idle:suspend \"--reason=Playing music\" $exec_line"
+fi
+exec_line="systemd-inhibit --what=sleep:idle --who=TPlayer \"--why=Playing music\" $exec_line"
 launcher=$(mktemp)
 cat > "$launcher" <<EOF
 [Desktop Entry]
@@ -109,7 +116,7 @@ Type=Application
 Name=TPlayer
 Comment=Music player for dance classes
 Icon=multimedia-audio-player
-Exec=systemd-inhibit --what=sleep:idle --who=TPlayer "--why=Playing music" $APPIMAGE
+Exec=$exec_line
 Terminal=false
 Categories=AudioVideo;Audio;Player;
 X-GNOME-Autostart-enabled=true

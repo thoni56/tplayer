@@ -92,6 +92,34 @@
                 </v-btn>
             </v-flex>
         </v-layout>
+        <v-layout v-if="genreRotation.length" wrap align-center justify-center class="mt-2">
+            <span class="mr-2">Tunes per round:</span>
+            <div
+                v-for="{ genre, count } in genreRotation"
+                :key="genre"
+                class="genre-count d-flex align-center ma-1 pl-3"
+            >
+                <span class="mr-1">{{ genre }}</span>
+                <v-btn
+                    small
+                    icon
+                    :disabled="count === 1"
+                    :aria-label="'Fewer ' + genre + ' tunes per round'"
+                    @click="setGenreCount($event, genre, count - 1)"
+                >
+                    <v-icon small>fas fa-minus</v-icon>
+                </v-btn>
+                <strong aria-live="polite">{{ count }}</strong>
+                <v-btn
+                    small
+                    icon
+                    :aria-label="'More ' + genre + ' tunes per round'"
+                    @click="setGenreCount($event, genre, count + 1)"
+                >
+                    <v-icon small>fas fa-plus</v-icon>
+                </v-btn>
+            </div>
+        </v-layout>
     </v-container>
 </template>
 
@@ -100,7 +128,7 @@ import Vue from 'vue';
 import { Component } from 'vue-property-decorator';
 import { UsedGenres } from '@/genres';
 import { debounce } from 'lodash';
-import { TuneInfo } from '@/models/TuneInfo';
+import type { GenreShare } from '@/store/genreRotation';
 
 @Component({})
 export default class Filtering extends Vue {
@@ -228,6 +256,15 @@ export default class Filtering extends Vue {
         await this.$store.dispatch('filtering/toggleGenre', genre);
     }
 
+    get genreRotation(): GenreShare[] {
+        return this.$store.getters.genreRotation;
+    }
+
+    public setGenreCount(event: Event, genre: string, count: number) {
+        (event.currentTarget as HTMLElement).blur();
+        this.$store.commit('player/SET_GENRE_COUNT', { genre, count });
+    }
+
     // Tempo bpm & range
     get minBpm() {
         try {
@@ -327,5 +364,15 @@ export default class Filtering extends Vue {
 
 #bpm-label {
     margin-top: 2.5vh;
+}
+
+.genre-count {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+}
+
+.genre-count strong {
+    min-width: 1.5em;
+    text-align: center;
 }
 </style>

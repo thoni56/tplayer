@@ -66,6 +66,10 @@ export default new Vuex.Store<RootState>({
       return rootGetters['player/isShuffling']
     },
 
+    genreRotation: (state, getters, rootState, rootGetters) => {
+      return rootGetters['player/genreRotation']
+    },
+
     // Time information
     currentTime: (state, getters, rootState, rootGetters) => {
       return rootGetters['player/currentTime']

@@ -28,3 +28,5 @@ yarn-error.log*
 #Electron-builder output
 /dist_electron
 /out
+# The PA's Bluetooth PIN
+pa.conf

@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+#
+# Connects to the PA (a Russound Bluetooth amplifier) without typing its PIN.
+#
+#   tplayer-pa connect   connect now (the "Connect PA" launcher)
+#   tplayer-pa watch     run in the background and ask with a popup whenever
+#                        the PA is in range but not connected (autostart)
+#
+# The PA's address and PIN are read from ~/.config/tplayer/pa.conf:
+#
+#   ADDRESS=00:07:80:FB:76:20
+#   PIN=1234
+#   NAME=Russound
+#
+# Connecting first tries the existing pairing, which needs no PIN. If that
+# fails (the PA has probably forgotten us, e.g. after another device paired),
+# the old pairing is removed and the PA is paired again. While connecting, this
+# program is BlueZ's default agent, so it answers the PIN request instead of
+# GNOME's dialog. It only answers for the PA, and gives the role back to GNOME
+# when it's done.
+
+import os
+import subprocess
+import sys
+import time
+
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+CONFIG = os.path.expanduser('~/.config/tplayer/pa.conf')
+
+BLUEZ = 'org.bluez'
+ADAPTER = 'org.bluez.Adapter1'
+DEVICE = 'org.bluez.Device1'
+AGENT = 'org.bluez.Agent1'
+AGENT_MANAGER = 'org.bluez.AgentManager1'
+PROPERTIES = 'org.freedesktop.DBus.Properties'
+OBJECT_MANAGER = 'org.freedesktop.DBus.ObjectManager'
+AGENT_PATH = '/se/thoni56/tplayer/agent'
+
+SCAN_INTERVAL = 30      # seconds between looks for the PA while watching
+SCAN_TIME = 10          # seconds each look scans
+FIND_TIME = 20          # seconds to look for the PA before connecting
+NOT_NOW_PAUSE = 30 * 60 # seconds without popups after "Not now"
+FAILED_PAUSE = 2 * 60   # seconds without popups after a failed connect
+POPUP_TIMEOUT = 120     # seconds before an unanswered popup counts as "Not now"
+
+
+def log(message):
+    print(f'tplayer-pa: {message}', file=sys.stderr, flush=True)
+
+
+def notify(message):
+    log(message)
+    try:
+        subprocess.run(['notify-send', '--app-name=TPlayer', 'TPlayer', message], check=False)
+    except FileNotFoundError:
+        pass
+
+
+def read_config():
+    config = {'NAME': 'PA'}
+    try:
+        with open(CONFIG, encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith('#') and '=' in line:
+                    key, value = line.split('=', 1)
+                    config[key.strip().upper()] = value.strip()
+    except OSError as error:
+        sys.exit(f'tplayer-pa: cannot read {CONFIG}: {error.strerror}')
+    for key in ('ADDRESS', 'PIN'):
+        if not config.get(key):
+            sys.exit(f'tplayer-pa: {key} is missing in {CONFIG}')
+    config['ADDRESS'] = config['ADDRESS'].upper()
+    return config
+
+
+class Rejected(dbus.DBusException):
+    _dbus_error_name = 'org.bluez.Error.Rejected'
+
+
+class Agent(dbus.service.Object):
+    """Answers BlueZ's pairing questions, but only for the PA."""
+
+    def __init__(self, bus, device_path, pin):
+        super().__init__(bus, AGENT_PATH)
+        self.device_path = device_path
+        self.pin = pin
+
+    def check(self, device):
+        if device != self.device_path:
+            log(f'rejected a request from {device}')
+            raise Rejected('Not the PA')
+
+    @dbus.service.method(AGENT, in_signature='o', out_signature='s')
+    def RequestPinCode(self, device):
+        self.check(device)
+        log('answered the PIN request')
+        return self.pin
+
+    @dbus.service.method(AGENT, in_signature='o', out_signature='u')
+    def RequestPasskey(self, device):
+        self.check(device)
+        log('answered the passkey request')
+        return dbus.UInt32(int(self.pin))
+
+    @dbus.service.method(AGENT, in_signature='ou', out_signature='')
+    def RequestConfirmation(self, device, passkey):
+        self.check(device)
+
+    @dbus.service.method(AGENT, in_signature='o', out_signature='')
+    def RequestAuthorization(self, device):
+        self.check(device)
+
+    @dbus.service.method(AGENT, in_signature='os', out_signature='')
+    def AuthorizeService(self, device, uuid):
+        self.check(device)
+
+    @dbus.service.method(AGENT, in_signature='os', out_signature='')
+    def DisplayPinCode(self, device, pincode):
+        pass
+
+    @dbus.service.method(AGENT, in_signature='ouq', out_signature='')
+    def DisplayPasskey(self, device, passkey, entered):
+        pass
+
+    @dbus.service.method(AGENT, in_signature='', out_signature='')
+    def Cancel(self):
+        log('pairing was cancelled')
+
+    @dbus.service.method(AGENT, in_signature='', out_signature='')
+    def Release(self):
+        pass
+
+
+class PA:
+    def __init__(self, bus, config):
+        self.bus = bus
+        self.address = config['ADDRESS']
+        self.pin = config['PIN']
+        self.name = config['NAME']
+        self.adapter_path = self.find_adapter()
+        self.path = f"{self.adapter_path}/dev_{self.address.replace(':', '_')}"
+
+    def objects(self):
+        manager = dbus.Interface(self.bus.get_object(BLUEZ, '/'), OBJECT_MANAGER)
+        return manager.GetManagedObjects()
+
+    def find_adapter(self):
+        for path, interfaces in self.objects().items():
+            if ADAPTER in interfaces:
+                return str(path)
+        sys.exit('tplayer-pa: no Bluetooth adapter found')
+
+    def adapter(self):
+        return dbus.Interface(self.bus.get_object(BLUEZ, self.adapter_path), ADAPTER)
+
+    def device(self):
+        return dbus.Interface(self.bus.get_object(BLUEZ, self.path), DEVICE)
+
+    def properties(self):
+        return self.objects().get(dbus.ObjectPath(self.path), {}).get(DEVICE)
+
+    def is_paired(self):
+        props = self.properties()
+        return bool(props and props.get('Paired'))
+
+    def is_connected(self):
+        props = self.properties()
+        return bool(props and props.get('Connected'))
+
+    def is_seen(self):
+        props = self.properties()
+        return bool(props and 'RSSI' in props)
+
+    def look_for(self, seconds):
+        """Scans up to `seconds` and returns True as soon as the PA is seen."""
+        if self.is_seen():
+            return True
+        loop = GLib.MainLoop()
+        found = []
+
+        def seen():
+            found.append(True)
+            loop.quit()
+
+        def added(path, interfaces):
+            if path == self.path:
+                seen()
+
+        def changed(interface, changed, invalidated, path=None):
+            if path == self.path and interface == DEVICE and 'RSSI' in changed:
+                seen()
+
+        receivers = [
+            self.bus.add_signal_receiver(added, 'InterfacesAdded', OBJECT_MANAGER, BLUEZ),
+            self.bus.add_signal_receiver(changed, 'PropertiesChanged', PROPERTIES, BLUEZ,
+                                         path_keyword='path'),
+        ]
+        adapter = self.adapter()
+        try:
+            try:
+                adapter.SetDiscoveryFilter({'Transport': 'bredr'})
+            except dbus.DBusException:
+                pass
+            adapter.StartDiscovery()
+            GLib.timeout_add_seconds(seconds, loop.quit)
+            loop.run()
+        except dbus.DBusException as error:
+            log(f'scanning failed: {error.get_dbus_message()}')
+        finally:
+            for receiver in receivers:
+                receiver.remove()
+            try:
+                adapter.StopDiscovery()
+            except dbus.DBusException:
+                pass
+        return bool(found)
+
+    def call(self, method, *args, timeout=60):
+        """Calls a BlueZ method while keeping the main loop running, so the
+        agent can answer BlueZ's questions during the call."""
+        loop = GLib.MainLoop()
+        result = {}
+
+        def reply(*values):
+            result['ok'] = values
+            loop.quit()
+
+        def error(e):
+            result['error'] = e
+            loop.quit()
+
+        method(*args, reply_handler=reply, error_handler=error, timeout=timeout)
+        loop.run()
+        if 'error' in result:
+            raise result['error']
+        return result['ok']
+
+    def connect_device(self):
+        try:
+            self.call(self.device().Connect)
+        except dbus.DBusException as error:
+            if error.get_dbus_name() != 'org.bluez.Error.AlreadyConnected':
+                raise
+
+    def pair(self):
+        try:
+            self.call(self.device().Pair)
+        except dbus.DBusException as error:
+            if error.get_dbus_name() != 'org.bluez.Error.AlreadyExists':
+                raise
+        props = dbus.Interface(self.bus.get_object(BLUEZ, self.path), PROPERTIES)
+        props.Set(DEVICE, 'Trusted', dbus.Boolean(True))
+
+    def connect(self):
+        """Connects to the PA, pairing again if needed. Returns a message."""
+        if self.is_connected():
+            return f'{self.name} is already connected'
+        agent = Agent(self.bus, self.path, self.pin)
+        manager = dbus.Interface(self.bus.get_object(BLUEZ, '/org/bluez'), AGENT_MANAGER)
+        manager.RegisterAgent(AGENT_PATH, 'KeyboardOnly')
+        manager.RequestDefaultAgent(AGENT_PATH)
+        try:
+            if not self.look_for(FIND_TIME):
+                return f'{self.name} not found. Is it switched on?'
+            if self.is_paired():
+                try:
+                    self.connect_device()
+                    return f'Connected to {self.name}'
+                except dbus.DBusException as error:
+                    log(f'connecting with the old pairing failed: {error.get_dbus_message()}')
+                self.adapter().RemoveDevice(self.path)
+                if not self.look_for(FIND_TIME):
+                    return f'{self.name} disappeared while connecting'
+            self.pair()
+            self.connect_device()
+            return f'Paired and connected to {self.name}'
+        except dbus.DBusException as error:
+            return f'Could not connect to {self.name}: {error.get_dbus_message()}'
+        finally:
+            try:
+                manager.UnregisterAgent(AGENT_PATH)
+            except dbus.DBusException:
+                pass
+            agent.remove_from_connection()
+
+
+def ask(name):
+    result = subprocess.run([
+        'zenity', '--question', '--title=TPlayer',
+        f'--text={name} is in range. Connect to it?',
+        '--ok-label=Connect', '--cancel-label=Not now',
+        f'--timeout={POPUP_TIMEOUT}',
+    ], check=False)
+    return result.returncode == 0
+
+
+def watch(pa):
+    paused_until = 0
+
+    def tick():
+        nonlocal paused_until
+        if time.monotonic() < paused_until or pa.is_connected():
+            return True
+        if pa.look_for(SCAN_TIME):
+            if ask(pa.name):
+                notify(pa.connect())
+                if not pa.is_connected():
+                    paused_until = time.monotonic() + FAILED_PAUSE
+            else:
+                paused_until = time.monotonic() + NOT_NOW_PAUSE
+        return True
+
+    log(f'watching for {pa.name} ({pa.address})')
+    GLib.timeout_add_seconds(SCAN_INTERVAL, tick)
+    GLib.MainLoop().run()
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ('connect', 'watch'):
+        sys.exit('usage: tplayer-pa connect|watch')
+    DBusGMainLoop(set_as_default=True)
+    pa = PA(dbus.SystemBus(), read_config())
+    if sys.argv[1] == 'connect':
+        notify(pa.connect())
+    else:
+        watch(pa)
+
+
+if __name__ == '__main__':
+    main()

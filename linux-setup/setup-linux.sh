@@ -7,6 +7,10 @@
 #   *.ffs_batch                      the FreeFileSync batch job, copied to ~/
 #   FreeFileSync_*_Linux/            the unpacked FreeFileSync download, only
 #                                    needed if FreeFileSync isn't installed
+#   tplayer-pa                       connects to the PA without typing its PIN
+#   pa.conf                          the PA's address and PIN (see
+#                                    pa.conf.example); without it the PA part
+#                                    is skipped
 #
 # Run it from a terminal as the user "ldt" (not with sudo; it asks for the
 # password itself when something needs installing):
@@ -148,5 +152,44 @@ if [ -n "$desktop" ] && [ "$desktop" != "$HOME" ]; then
         echo "Right-click TPlayer on the desktop and choose \"Allow Launching\""
 fi
 rm -f "$launcher"
+
+say "PA connection"
+if [ -f "$KIT/pa.conf" ]; then
+    mkdir -p "$HOME/.local/bin" "$HOME/.config/tplayer"
+    install_file "$KIT/tplayer-pa" "$HOME/.local/bin/tplayer-pa"
+    chmod +x "$HOME/.local/bin/tplayer-pa"
+    install_file "$KIT/pa.conf" "$HOME/.config/tplayer/pa.conf"
+    chmod 600 "$HOME/.config/tplayer/pa.conf"
+
+    # Asks with a popup whenever the PA is in range but not connected
+    watcher=$(mktemp)
+    cat > "$watcher" <<EOF
+[Desktop Entry]
+Type=Application
+Name=TPlayer PA watcher
+Exec=$HOME/.local/bin/tplayer-pa watch
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+EOF
+    install_file "$watcher" "$HOME/.config/autostart/tplayer-pa-watch.desktop"
+    rm -f "$watcher"
+
+    # Connects right away, for when the popup doesn't come
+    connector=$(mktemp)
+    cat > "$connector" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Connect PA
+Comment=Connect to the PA over Bluetooth
+Icon=bluetooth
+Exec=$HOME/.local/bin/tplayer-pa connect
+Terminal=false
+Categories=AudioVideo;Audio;
+EOF
+    install_file "$connector" "$HOME/.local/share/applications/tplayer-pa-connect.desktop"
+    rm -f "$connector"
+else
+    echo "No pa.conf next to this script, skipping"
+fi
 
 say "Done. TPlayer starts when $USER_NAME logs in, from the app menu or the desktop."

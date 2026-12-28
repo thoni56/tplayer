@@ -1,0 +1,5 @@
+# The PA that tplayer-pa connects to. Copy to pa.conf on the setup stick, next
+# to setup-linux.sh, and fill in the PIN. pa.conf is kept out of git.
+ADDRESS=00:07:80:FB:76:20
+PIN=0000
+NAME=Russound

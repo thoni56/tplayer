@@ -118,7 +118,7 @@ say "Autostart and app menu"
 # launchers runs under the inhibitors.
 exec_line="$APPIMAGE"
 if command -v gnome-session-inhibit >/dev/null; then
-    exec_line="gnome-session-inhibit --inhibit idle:suspend \"--reason=Playing music\" $exec_line"
+    exec_line="gnome-session-inhibit --inhibit idle:suspend $exec_line"
 fi
 exec_line="systemd-inhibit --what=sleep:idle --who=TPlayer \"--why=Playing music\" $exec_line"
 launcher=$(mktemp)
@@ -136,6 +136,17 @@ EOF
 mkdir -p "$HOME/.config/autostart" "$HOME/.local/share/applications"
 install_file "$launcher" "$HOME/.config/autostart/tplayer.desktop"
 install_file "$launcher" "$HOME/.local/share/applications/tplayer.desktop"
+
+# The desktop folder has a localized name (Skrivbord in Swedish), so ask for it.
+# GNOME only runs a desktop launcher that is executable and marked as trusted.
+desktop=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
+if [ -n "$desktop" ] && [ "$desktop" != "$HOME" ]; then
+    mkdir -p "$desktop"
+    install_file "$launcher" "$desktop/tplayer.desktop"
+    chmod +x "$desktop/tplayer.desktop"
+    gio set "$desktop/tplayer.desktop" metadata::trusted true 2>/dev/null ||
+        echo "Right-click TPlayer on the desktop and choose \"Allow Launching\""
+fi
 rm -f "$launcher"
 
-say "Done. TPlayer starts when $USER_NAME logs in, or from the app menu."
+say "Done. TPlayer starts when $USER_NAME logs in, from the app menu or the desktop."

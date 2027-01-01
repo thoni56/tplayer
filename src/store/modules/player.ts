@@ -1,5 +1,6 @@
 import { Module } from 'vuex'
 import { TuneInfo } from '@/models/TuneInfo'
+import { GenreShare, GenreTurn, pickGenreTune } from '../genreRotation'
 
 // Define the player module state interface
 export interface PlayerState {
@@ -19,6 +20,8 @@ export interface PlayerState {
   // Shuffle settings
   currentShufflePartition: number
   shufflePartitionCount: number
+  genreCounts: Record<string, number>
+  genreTurn: GenreTurn | null
 
   // Fade settings
   fadeStep: number
@@ -33,6 +36,7 @@ let timeoutCheckInterval: number | null = null
 // Tune changes: at most one runs; rapid presses replace the pending one
 let currentMoveOperation: AbortController | null = null
 let pendingMoveTune: TuneInfo | null = null
+let waitingForFilters: Promise<void> | null = null
 
 // True while a tune change needs silence, whatever the user asked for
 let switchingTune = false
@@ -114,6 +118,8 @@ export const playerModule: Module<PlayerState, any> = {
 
     currentShufflePartition: 0,
     shufflePartitionCount: 4,
+    genreCounts: {},
+    genreTurn: null,
 
     fadeStep: 0.1,
     fadeTime: 100
@@ -138,6 +144,12 @@ export const playerModule: Module<PlayerState, any> = {
 
     // Shuffle status
     isShuffling: (state): boolean => state.shuffle,
+
+    genreRotation: (state, getters, rootState): GenreShare[] => {
+      const genres: string[] = rootState.filtering.selectedGenres
+      if (!state.shuffle || genres.length < 2) return []
+      return genres.map(genre => ({ genre, count: state.genreCounts[genre] || 1 }))
+    },
 
     // Playback times for display
     currentTime: (state): number => state.timePlayed,
@@ -168,6 +180,17 @@ export const playerModule: Module<PlayerState, any> = {
 
     SET_SHUFFLE(state, shuffle: boolean) {
       state.shuffle = shuffle
+      state.genreTurn = null
+    },
+
+    SET_GENRE_COUNT(state, { genre, count }: GenreShare) {
+      if (Number.isSafeInteger(count) && count > 0) {
+        state.genreCounts = { ...state.genreCounts, [genre]: count }
+      }
+    },
+
+    SET_GENRE_TURN(state, turn: GenreTurn | null) {
+      state.genreTurn = turn
     },
 
     SET_PLAY_TIMEOUT(state, seconds: number) {
@@ -203,7 +226,7 @@ export const playerModule: Module<PlayerState, any> = {
         })
 
         audioInstance.addEventListener('ended', async () => {
-          await dispatch('nextTune')
+          await dispatch('autoAdvance')
         })
 
         audioInstance.addEventListener('loadstart', () => {
@@ -348,6 +371,12 @@ export const playerModule: Module<PlayerState, any> = {
       }
     },
 
+    // The outgoing tune can end or time out while Next is waiting for
+    // filters or fading out. Only manual presses should advance again.
+    async autoAdvance({ dispatch }) {
+      if (!waitingForFilters && !switchingTune) await dispatch('nextTune')
+    },
+
     // Move to next tune
     async nextTune({ dispatch }) {
       await dispatch('advanceTune', 1)
@@ -360,6 +389,18 @@ export const playerModule: Module<PlayerState, any> = {
 
     // Core tune advancement logic
     async advanceTune({ state, dispatch, rootGetters }, direction: number) {
+      // Filtering runs in chunks. Don't pair a new genre selection with
+      // the previous results if Next (or the end of a tune) comes first.
+      if (rootGetters['tunes/isFiltering']) {
+        waitingForFilters ??= new Promise<void>(resolve => {
+          const unwatch = this.watch((_, getters) => getters['tunes/isFiltering'], () => {
+            unwatch()
+            waitingForFilters = null
+            resolve()
+          })
+        })
+        await waitingForFilters
+      }
       const filteredTunes = rootGetters['tunes/filteredTunes']
       if (filteredTunes.length === 0) return
 
@@ -381,10 +422,22 @@ export const playerModule: Module<PlayerState, any> = {
       }
     },
 
-    // Move to a random tune using partition logic
-    async moveToRandomTune({ state, commit, dispatch, rootGetters }) {
+    // Circulate between selected genres, or between BPM partitions for
+    // a single genre or no genre selection.
+    async moveToRandomTune({ state, getters, commit, dispatch, rootGetters, rootState }) {
       const filteredTunes = rootGetters['tunes/filteredTunes']
       if (filteredTunes.length === 0) return
+
+      if (getters.genreRotation.length) {
+        const next = pickGenreTune(filteredTunes, getters.genreRotation,
+          rootState.tunes.selectedTune.file, state.genreTurn)
+        if (next) {
+          commit('SET_GENRE_TURN', next.turn)
+          await dispatch('moveToTune', next.tune)
+        }
+        return
+      }
+      if (state.genreTurn) commit('SET_GENRE_TURN', null)
 
       // Increment shuffle partition for round-robin distribution
       commit('INCREMENT_SHUFFLE_PARTITION')
@@ -478,6 +531,7 @@ export const playerModule: Module<PlayerState, any> = {
 
     // Load and play selected tune (for click events)
     async loadSelectedTuneAndPlay({ commit, dispatch, rootState }) {
+      commit('SET_GENRE_TURN', null)
       commit('SET_PLAYING', true)
       await dispatch('moveToTune', rootState.tunes.selectedTune)
     },
@@ -496,7 +550,7 @@ export const playerModule: Module<PlayerState, any> = {
     async checkTimeout({ getters, dispatch, commit }) {
       if (getters.shouldTimeout) {
         commit('SET_TIMEOUT_INHIBITED', true)
-        await dispatch('nextTune')
+        await dispatch('autoAdvance')
       }
     },
 
